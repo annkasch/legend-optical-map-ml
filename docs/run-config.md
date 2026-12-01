@@ -114,6 +114,11 @@ Example: `configs/voxel_sets_x+365+485_y+315+435_z+297.5+452.5_5mm/mfgp.yaml`, r
   `theta_absolute` view, then `mfgp.mlp_bll_lf1.log.yaml` (learned noise) and
   `.log.hetnoise.yaml` (binomial) on that view, scored on `rate_validation/hf`; the support
   network itself is scored by `score.mlp_bll.lf1.theta_absolute.lr3e-3.yaml`.
+- MFGP count score (RESUM_FLEX ≥ 0596a45): an MFGP's own NLL is a rate density
+  (`density_nll`), not comparable with the count NLL of event models and the binomial GP.
+  Fits since then add `count_predictive` (binomial mixed over latent rate draws, no
+  observation noise) to `metrics.json`; earlier fits get it with `score.mfgp.<name>.yaml`
+  (box, 2026-12-01: the four `mfgp.*.log*` runs on `rate_validation/hf`).
 - `inference` points at the `predict` output; `evaluation` names held-out roles. Keep test
   roles out of `levels` and blinded until choices are final.
 - GP fitting time grows steeply with the number of voxels: run on a compute node

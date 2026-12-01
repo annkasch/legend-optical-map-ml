@@ -250,6 +250,22 @@ def test_resum_lf1_support_network_and_its_mfgp_pair():
     assert [(e.partition, e.fidelity) for e in learned.evaluation] == [("rate_validation", "hf")]
 
 
+@pytest.mark.parametrize(
+    "mfgp", ["raw_lf.log", "raw_lf.log.hetnoise", "mlp_bll_lf1.log", "mlp_bll_lf1.log.hetnoise"]
+)
+def test_box_mfgp_score_configs_score_their_run_on_rate_validation_hf(mfgp):
+    """score.mfgp.<name>.yaml: count score of mfgp.<name>.yaml on its evaluation set."""
+    from schemas.surrogates import load_mfgp_config, load_score_config
+
+    folder = CONFIGS / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
+    fit = load_mfgp_config(folder / f"mfgp.{mfgp}.yaml")
+    score = load_score_config(folder / f"score.mfgp.{mfgp}.yaml")
+    assert score.run == fit.output_directory
+    assert score.output_directory == fit.output_directory / "score_rate_validation_hf"
+    assert score.sets == [f"{e.partition}/{e.fidelity}" for e in fit.evaluation]
+    assert (score.donors, score.checkpoints) == (None, ["best"])  # an MFGP takes neither
+
+
 def test_box_rate_1_val_is_all_rate_validation():
     """Box data.yaml: rate_1_val (1000 HF voxels) is rate_validation only, no rate_test."""
     from legend_optical_map_ml.config import load_optical_config

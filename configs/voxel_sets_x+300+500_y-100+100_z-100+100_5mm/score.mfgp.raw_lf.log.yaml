@@ -1,0 +1,8 @@
+# Count score on rate_validation/hf (rate_1_val, 1000 voxels) of the finished mfgp.raw_lf.log.yaml:
+# binomial mixed over latent rate draws without observation noise, comparable with the event
+# models and the binomial GP (RESUM_FLEX >= 0596a45; the fit's own NLL is a rate density).
+#   sbatch scripts/slurm/train_surrogate.sbatch configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/score.mfgp.raw_lf.log.yaml score
+run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/regression/mfgp_raw_lf_hf_log/v1/seed0
+sets: [rate_validation/hf]
+seed: 0
+output_directory: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/regression/mfgp_raw_lf_hf_log/v1/seed0/score_rate_validation_hf
