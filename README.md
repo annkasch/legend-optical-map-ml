@@ -6,7 +6,9 @@ specific to the optical-map application:
 
 - `legend_optical_map_ml/`: LH5 reader, shared event cache, prepared views (several per data
   YAML: `views:`), role-based splits, features and reports, and `provider.OpticalDataset`,
-  the dataset provider RESUM_FLEX reads the prepared data through.
+  the dataset provider RESUM_FLEX reads the prepared data through; `benchmark` compares
+  finished runs, `run_summary` writes all results of one run to `summary.md`
+  ([docs](docs/run-summary.md)).
 - `configs/`: data, event-model (CNP, MLP, mixup ablation) and GP configs for Ian Wang's
   centered box (`centered_425_375_375`), plus [LBNL CSV-manifest data](configs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/data.yaml)
   with the models compared on it (see the [benchmark protocol](docs/benchmark.md)):

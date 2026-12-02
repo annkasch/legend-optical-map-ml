@@ -22,6 +22,7 @@ Start of a task: load only what the task needs, using the table below. It lists 
 | Homogeneous campaign, neural field | `docs/photon-store.md` | `photon_store.py`, `photon_loader.py` |
 | Per-photon truth (repeated photons) | `docs/datasets.md` | `repeat_photons.py` |
 | Compare models, which data a model trains on | `docs/benchmark.md` | `benchmark.py`, `configs/<dataset>/benchmark.yaml` |
+| Summary of one finished run (all its results) | `docs/run-summary.md` | `run_summary.py` |
 | Submit or check jobs | `docs/slurm.md`, RESUM_FLEX `docs/nersc.md` | `scripts/slurm/` |
 
 ## Concepts
@@ -47,6 +48,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 .venv/bin/python -m core.surrogates residual configs/<dataset>/residual.<model>.yaml  # finished run
 .venv/bin/python -m core.surrogates score configs/<dataset>/score.<model>.yaml  # benchmark score
 .venv/bin/python -m legend_optical_map_ml.benchmark configs/<dataset>/benchmark.yaml  # reads runs only
+.venv/bin/python -m legend_optical_map_ml.run_summary RUN  # RUN/summary.md, never overwritten
 ```
 Login nodes: one single-threaded process of up to ~15 min; real data, GP fits and training
 go to Slurm (`docs/slurm.md`).

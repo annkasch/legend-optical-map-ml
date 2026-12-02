@@ -1,0 +1,184 @@
+"""Run summary: every result of a synthetic run reaches summary.md, checks flag the right ones."""
+
+import json
+
+import pytest
+
+from legend_optical_map_ml.run_summary import load_rows, render, row_checks, write_summary
+
+
+def _validation(checkpoint, **changes):
+    row = dict(
+        checkpoint=checkpoint,
+        step=900 if checkpoint == "best" else 1000,
+        split="validation",
+        fidelity="lf",
+        design_points=400,
+        events=400_000,
+        positives=1800,
+        bernoulli_log_loss=0.028,
+        bernoulli_log_loss_ci95=[0.027, 0.029],
+        log_loss_skill=0.02,
+        lift=1.5,
+        design_point_count_nll=2.4,
+        calibration_z=0.5,
+        calibration_chi2_per_bin=1.1,
+        design_point_z_mean=0.01,
+        design_point_z2_mean=1.02,
+        within_point_log_loss_gain=0.12,
+        within_point_log_loss_gain_ci95=[0.10, 0.14],
+        within_point_auc=0.63,
+        within_point_auc_ci95=[0.62, 0.64],
+        within_point_spread_z=-5.0,  # spread too wide: flagged
+        within_point_gain_coverage={"1sigma": 0.68, "2sigma": 0.95, "3sigma": 0.97},
+        feature_calibration={
+            "theta_0": {"chi2_per_bin": 1.0, "max_abs_z": 1.5},
+            "phi_0": {"chi2_per_bin": 3.5, "max_abs_z": 4.2},  # both flagged
+        },
+        residual_test=dict(
+            gain=0.004,
+            gain_ci68=[0.003, 0.005],
+            gain_ci95=[0.002, 0.006],  # excludes 0: flagged
+            phi_gain=0.0005,
+            phi_gain_ci68=[0.0001, 0.0009],
+            phi_gain_ci95=[-0.0004, 0.0014],  # includes 0: ok
+            rate_gain=0.0035,
+            rate_gain_ci68=[0.002, 0.005],
+            rate_gain_ci95=[0.001, 0.006],
+            events=400_000,
+            positives=1800,
+            units="design_points",
+            folds=5,
+            trees=[10, 12, 9, 11, 10],
+            skipped=None,
+        ),
+        design_point_predictive=dict(
+            design_points=400,
+            mean_observed=0.0045,
+            mean_predicted=0.0046,
+            calibration_slope=0.8,
+            crps=0.001,
+            predictive_nll=2.4,
+            weighting="equal per validation design point",
+            interval_metrics={
+                "1": dict(nominal_probability=0.6827, inside=360, total=400, coverage=0.9),
+                "2": dict(nominal_probability=0.9545, inside=382, total=400, coverage=0.955),
+            },
+        ),
+        brand_new_metric=1.5,  # unknown to the script: must land under "Other results"
+    )
+    row.update(changes)
+    return row
+
+
+def _run(tmp_path, *, stream=False):
+    run = tmp_path / "event_learning" / "model" / "v1" / "seed0"
+    run.mkdir(parents=True)
+    if stream:
+        rows = [
+            dict(
+                checkpoint="best",
+                step=500,
+                split="validation",
+                fidelity="stream",
+                events=80_000,
+                positives=370,
+                bernoulli_log_loss=0.029,
+                calibration_z=-0.4,
+                feature_calibration={"phi_0": {"chi2_per_bin": 1.0, "max_abs_z": 1.2}},
+                residual_test=dict(gain=0.002, gain_ci95=[-0.001, 0.005], phi_gain=None,
+                                   phi_gain_ci95=None, units="events", skipped=None),
+            )
+        ]  # fmt: skip
+    else:
+        train = dict(checkpoint="best", step=900, split="train", fidelity="mixed",
+                     design_points=2000, calibration_z=9.0)  # train rows are not checked
+        rows = [train, _validation("best"), _validation("final", calibration_z=-3.5)]  # fmt: skip
+    (run / "metrics.json").write_text(json.dumps(rows))
+    config = {"model": {"kind": "field" if stream else "mlp"}, "training": {"seed": 0}}
+    (run / "experiment.json").write_text(json.dumps({"resolved_config": config}))
+    total = dict(wall_seconds=3600.0, cpu_seconds=7200.0, core_hours=16.0)
+    (run / "compute.json").write_text(json.dumps({"total": total}))
+    (run / "lf_validation_feature_calibration.png").write_bytes(b"")
+    (run / "sampling_audit.json").write_text("{}")
+    score = run / "score_rate_validation_hf"
+    score.mkdir()
+    row = dict(
+        checkpoint="best",
+        partition="rate_validation",
+        fidelity="hf",
+        design_points=100,
+        predictive_nll=3.0,
+        event_inputs=dict(donor_partition="rate_validation", donor_fidelity="hf", seed=0,
+                          own_excluded=True),
+        interval_metrics={"1": dict(nominal_probability=0.6827, inside=70, total=100,
+                                    coverage=0.70)},
+    )  # fmt: skip
+    (score / "score.json").write_text(json.dumps({"rows": [row]}))
+    return run
+
+
+def _check(checks, name, evaluation="validation/lf best"):
+    return next(c for c in checks if c.name == name and c.evaluation == evaluation)
+
+
+def test_checks_flag_what_the_documented_thresholds_reject(tmp_path):
+    checks = row_checks(_validation("best"))
+    assert _check(checks, "calibration_z").ok
+    assert _check(checks, "within_point_spread_z").ok is False
+    assert _check(checks, "residual gain 95 % CI").ok is False
+    assert _check(checks, "residual phi_gain 95 % CI").ok
+    assert _check(checks, "feature phi_0 chi2_per_bin").ok is False
+    assert _check(checks, "feature phi_0 max_abs_z").ok is False
+    assert _check(checks, "feature theta_0 max_abs_z").ok
+    assert _check(checks, "predictive coverage 1σ").ok is False  # 0.90 vs 0.683 ± 0.047
+    assert _check(checks, "predictive coverage 2σ").ok
+    assert _check(checks, "within_point_gain_coverage 3σ").ok is None  # too rough to flag
+
+
+def test_summary_holds_every_result_and_one_explanation_per_section(tmp_path):
+    text = render(_run(tmp_path))
+    for section in (
+        "## Findings", "## Automatic checks", "## Run", "## Rate and event metrics",
+        "## Overall calibration", "## Within design point", "## Calibration per input feature",
+        "## Residual learnability test", "## Design-point predictive",
+        "## Score: rate_validation/hf, checkpoint best", "## Best vs final checkpoint",
+        "## Compute", "## Plots", "## Other results",
+    ):  # fmt: skip
+        assert section in text, section
+    # Every result section ends with an explanation to write (compute and plots need none).
+    assert text.count("**Explanation:** _to be written_") == 11
+    other = text.split("## Other results")[1]
+    assert "`brand_new_metric`" in other and "`sampling_audit.json`" in other
+    assert "\\|z\\| < 3" in text  # table cells escape the pipe
+    assert "| validation/lf final | calibration_z | -3.5 |" in text
+    assert "train/mixed best | calibration_z" not in text  # training rows are shown, not checked
+    assert "donors from rate_validation/hf" in text
+    assert "lf_validation_feature_calibration.png`: hits vs Σp" in text
+    assert "| `compute.json` | 1 | 2 | 16 |" in text
+    flagged = text.split("## Automatic checks (")[1].split(" of ")[0]
+    assert int(flagged) == text.count("| **flag** |")
+
+
+def test_stream_run_without_design_point_split(tmp_path):
+    text = render(_run(tmp_path, stream=True))
+    assert "validation/stream best" in text and "| field |" in text
+    assert "residual phi_gain" not in text.split("## Run")[0]  # no split, no check
+    assert "| validation/stream best | residual gain 95 % CI | [-0.001, 0.005] |" in text
+
+
+def test_existing_summary_is_kept_unless_forced(tmp_path):
+    run = _run(tmp_path)
+    path = write_summary(run)
+    path.write_text("explanations written by hand")
+    with pytest.raises(FileExistsError, match="--force"):
+        write_summary(run)
+    assert path.read_text() == "explanations written by hand"
+    write_summary(run, force=True)
+    assert path.read_text().startswith("# Run summary: model/v1/seed0")
+
+
+def test_gp_runs_are_refused(tmp_path):
+    (tmp_path / "metrics.json").write_text(json.dumps([dict(evaluation=0, partition="x")]))
+    with pytest.raises(ValueError, match="GP runs are not covered"):
+        load_rows(tmp_path)

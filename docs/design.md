@@ -16,6 +16,7 @@ voxel campaigns: remage *.stp.lh5 (vtx, stp/optical), one file per voxel
   provider.py     OpticalDataset -> RESUM_FLEX: core.surrogates train | predict | mfgp | binomial
 homogeneous campaigns: photon_store.py -> photon_loader.PhotonStream -> core.surrogates stream
 finished runs -> benchmark.py -> report.md, benchmark.{csv,json,png}
+one finished run -> run_summary.py -> <run>/summary.md
 BLL run + prepared view -> RESUM_FLEX score (provider.transfer_events) -> <run>/score_*/
 ```
 
