@@ -20,6 +20,7 @@ only what the task needs, using the table below. It lists every doc in `docs/`.
 | Where a config, data view or run goes; code provenance | `docs/outputs.md` | `configs/<dataset>/`, `provenance.py` |
 | Training or GP run config | `docs/run-config.md`, then RESUM_FLEX `docs/configs.md` | `configs/` |
 | Homogeneous campaign, neural field | `docs/photon-store.md` | `photon_store.py`, `photon_loader.py` |
+| Per-photon truth (repeated photons) | `docs/datasets.md` | `repeat_photons.py` |
 | Compare models, which data a model trains on | `docs/benchmark.md` | `benchmark.py`, `configs/<dataset>/benchmark.yaml` |
 | countfield inputs | `docs/countfield.md` | `scripts/export_*.py` |
 | Submit or check jobs | `docs/slurm.md`, RESUM_FLEX `docs/nersc.md` | `scripts/slurm/` |

@@ -78,6 +78,16 @@ On `$PSCRATCH` (`/pscratch/sd/a/aschuetz/genesis-remage/`; purge policy, data ca
 - Homogeneous box `box_x+300+500_y-100+100_z-100+100` (32 chunks of 400k isotropic photons,
   9.68 ± 0.22 eV) → photon store `outputs/photon_x+300+500_y-100+100_z-100+100/data` (moved from `$PSCRATCH`
   2026-11-07; `configs/photon_x+300+500_y-100+100_z-100+100/photons.yaml`, `docs/photon-store.md`).
+- Repeated photons `repeat_box_x+300+500_y-100+100_z-100+100` (2026-12-01, genesis-remage
+  `sample_repeat_box.py`, sim-seed 2026): 5000 photons drawn homogeneously in the same box
+  (own GPS run, not from the box campaign or the store), each simulated 2000 times (10 M
+  events; repeats differ in polarisation and all later randomness). Per-photon table
+  `outputs/repeat_box_x+300+500_y-100+100_z-100+100/photons.npz` (`repeat_photons.py`, format
+  in its docstring): stream features and k hits of R = 2000 per photon; 45 711 hits, mean p
+  0.457 %, 299 photons with k = 0. **Test set only**: per-photon truth k / R for scoring, no
+  selection or tuning on it. Campaign folder (config, `photons.lh5`, `chunks.csv`) on CFS in
+  `genesis-remage/campaigns/`, its outputs on `$PSCRATCH`. Build:
+  `python -m legend_optical_map_ml.repeat_photons build <campaign> <out>`.
 
 ## Older by-primaries layout
 
