@@ -60,6 +60,10 @@ RESIDUAL_INFO = (
     "events", "positives", "units", "folds", "trees", "skipped", "events_available",
     "positives_available", "subsample_fraction",
 )  # fmt: skip
+CHECK_GROUPS = (
+    "level", "binned", "voxel_z", "skill", "within_signal", "within_spread", "within_coverage",
+    "feature", "residual", "coverage",
+)  # fmt: skip
 BEST_VS_FINAL = (
     "bernoulli_log_loss", "log_loss_skill", "design_point_count_nll", "calibration_z",
     "within_point_log_loss_gain", "within_point_spread_z",
@@ -82,6 +86,7 @@ PLOTS = {
 
 @dataclass
 class Check:
+    group: str  # one of CHECK_GROUPS: its subsection in the summary
     evaluation: str
     name: str
     value: str
@@ -157,7 +162,12 @@ def _consumed(row: dict, keys) -> set[str]:
 
 
 def _coverage_checks(
-    label: str, name: str, coverage: dict, total: int | None, rough: tuple[str, ...] = ()
+    group: str,
+    label: str,
+    name: str,
+    coverage: dict,
+    total: int | None,
+    rough: tuple[str, ...] = (),
 ) -> list[Check]:
     """Coverage within 2 binomial standard errors of its nominal level; ``rough`` levels are
     shown without a flag."""
@@ -169,7 +179,7 @@ def _coverage_checks(
         p = NOMINAL[level]
         se = math.sqrt(p * (1 - p) / total)
         checks.append(
-            Check(label, f"{name} {level}σ", _fmt(value),
+            Check(group, label, f"{name} {level}σ", _fmt(value),
                   f"{p:.3f} ± {2 * se:.3f} (2 SE)" + (", too rough to flag" if level in rough
                                                        else ""),
                   None if level in rough else abs(value - p) <= 2 * se)
@@ -185,51 +195,58 @@ def row_checks(row: dict) -> list[Check]:
     """Automatic checks of one held-out evaluation (thresholds: docs/run-summary.md)."""
     label, out = _label(row), []
 
-    def add(name, value, expected, ok):
-        out.append(Check(label, name, value, expected, ok))
+    def add(group, name, value, expected, ok):
+        out.append(Check(group, label, name, value, expected, ok))
 
     if (z := row.get("calibration_z")) is not None:
-        add("calibration_z", _fmt(z), "|z| < 3", abs(z) < 3)
+        add("level", "calibration_z", _fmt(z), "|z| < 3", abs(z) < 3)
     if (c := row.get("calibration_chi2_per_bin")) is not None:
-        add("calibration_chi2_per_bin", _fmt(c), f"≈ 1, flag > {CHI2_FLAG:g}", c <= CHI2_FLAG)
+        add("binned", "calibration_chi2_per_bin", _fmt(c), f"≈ 1, flag > {CHI2_FLAG:g}",
+            c <= CHI2_FLAG)  # fmt: skip
     points = row.get("design_points")
     if (m := row.get("design_point_z_mean")) is not None and points:
         limit = 3 / math.sqrt(points)
-        add("design_point_z_mean", _fmt(m), f"0 ± {limit:.3f} (3 SE)", abs(m) <= limit)
+        add("voxel_z", "design_point_z_mean", _fmt(m), f"0 ± {limit:.3f} (3 SE)",
+            abs(m) <= limit)  # fmt: skip
     if (m := row.get("design_point_z2_mean")) is not None and points:
         limit = 3 * math.sqrt(2 / points)
-        add("design_point_z2_mean", _fmt(m), f"1 ± {limit:.3f} (3 SE)", abs(m - 1) <= limit)
+        add("voxel_z", "design_point_z2_mean", _fmt(m), f"1 ± {limit:.3f} (3 SE)",
+            abs(m - 1) <= limit)  # fmt: skip
     if (s := row.get("log_loss_skill")) is not None:
-        add("log_loss_skill", _fmt(s), "> 0", s > 0)
+        add("skill", "log_loss_skill", _fmt(s), "> 0", s > 0)
     if (lift := row.get("lift")) is not None:
-        add("lift", _fmt(lift), "> 1", lift > 1)
+        add("skill", "lift", _fmt(lift), "> 1", lift > 1)
     if (ci := row.get("within_point_log_loss_gain_ci95")) is not None:
-        add("within_point_log_loss_gain 95 % CI", _fmt(ci), "> 0", ci[0] > 0)
+        add("within_signal", "within_point_log_loss_gain 95 % CI", _fmt(ci), "> 0", ci[0] > 0)
     if (ci := row.get("within_point_auc_ci95")) is not None:
-        add("within_point_auc 95 % CI", _fmt(ci), "> 0.5", ci[0] > 0.5)
+        add("within_signal", "within_point_auc 95 % CI", _fmt(ci), "> 0.5", ci[0] > 0.5)
     if (z := row.get("within_point_spread_z")) is not None:
-        add("within_point_spread_z", _fmt(z), "|z| < 3", abs(z) < 3)
+        add("within_spread", "within_point_spread_z", _fmt(z), "|z| < 3", abs(z) < 3)
     if (cov := row.get("within_point_gain_coverage")) is not None:
         # docs/evaluation.md: the 3σ band edge rests on ~1.3 null draws at 1000 draws.
-        out += _coverage_checks(label, "within_point_gain_coverage", cov, points, rough=("3",))
+        out += _coverage_checks(
+            "within_coverage", label, "within_point_gain_coverage", cov, points, rough=("3",)
+        )
     for column, values in (row.get("feature_calibration") or {}).items():
         chi2, z = values.get("chi2_per_bin"), values.get("max_abs_z")
         if chi2 is not None:
-            add(f"feature {column} chi2_per_bin", _fmt(chi2), f"flag > {CHI2_FLAG:g}",
+            add("feature", f"{column} chi2_per_bin", _fmt(chi2), f"flag > {CHI2_FLAG:g}",
                 chi2 <= CHI2_FLAG)  # fmt: skip
         if z is not None:
-            add(f"feature {column} max_abs_z", _fmt(z), "< 3", z < 3)
+            add("feature", f"{column} max_abs_z", _fmt(z), "< 3", z < 3)
     residual = row.get("residual_test") or {}
     if residual.get("skipped"):
-        add("residual_test", "skipped", "run", False)
+        add("residual", "residual_test", "skipped", "run", False)
     for gain in RESIDUAL_GAINS:
         if (ci := residual.get(f"{gain}_ci95")) is not None:
-            add(f"residual {gain} 95 % CI", _fmt(ci), "includes 0", not _ci_excludes_zero(ci))
+            add("residual", f"{gain} 95 % CI", _fmt(ci), "includes 0",
+                not _ci_excludes_zero(ci))  # fmt: skip
     predictive = row.get("design_point_predictive") or row
     for level, block in (predictive.get("interval_metrics") or {}).items():
         out += _coverage_checks(
-            label, "predictive coverage", {level: block.get("coverage")}, block.get("total")
-        )
+            "coverage", label, "predictive coverage", {level: block.get("coverage")},
+            block.get("total"),
+        )  # fmt: skip
     return out
 
 
@@ -326,7 +343,7 @@ def _score_sections(run: Path) -> tuple[list[str], list[dict]]:
         if not report.is_file():
             continue
         record = json.loads(report.read_text())
-        for row in record.get("rows", []):
+        for row in _best(record.get("rows", [])):
             rows.append(row)
             inputs = row.get("event_inputs") or {}
             donors = (
@@ -459,15 +476,31 @@ def fill(template: str, values: dict[str, str]) -> str:
     return PLACEHOLDER.sub(lambda m: values[m.group(1)], template)
 
 
+def _best(rows: list[dict]) -> list[dict]:
+    """The selected checkpoint's rows: the summary shows only those (length)."""
+    return [r for r in rows if r.get("checkpoint") == "best"]
+
+
 def render(run: Path, template: Path = TEMPLATE) -> str:
     run = Path(run)
-    rows = load_rows(run)
+    all_rows = load_rows(run)
+    rows = _best(all_rows)
     score_lines, score_rows = _score_sections(run)
     checks = [c for r in rows if _held_out(r) for c in row_checks(r)]
     checks += [c for r in score_rows for c in row_checks(r)]
     code = code_block()
     result = {True: "ok", False: "**flag**", None: "shown"}
-    check_table = [[c.evaluation, c.name, c.value, c.expected, result[c.ok]] for c in checks]
+    check_tables = {}
+    for group in CHECK_GROUPS:
+        members = [c for c in checks if c.group == group]
+        flagged = sum(c.ok is False for c in members)
+        table = [[c.evaluation, c.name, c.value, c.expected, result[c.ok]] for c in members]
+        check_tables[f"check_{group}"] = (
+            [f"{flagged} of {len(members)} flagged.", "",
+             *_table(["Evaluation", "Check", "Value", "Expected", "Result"], table)]
+            if members
+            else ["_not reported_"]
+        )  # fmt: skip
     evaluated = ", ".join(_label(r) for r in rows)
     tables = {
         "title": f"{run.parent.parent.name}/{run.parent.name}/{run.name}",
@@ -476,9 +509,7 @@ def render(run: Path, template: Path = TEMPLATE) -> str:
         f"{(code.get('resum_flex') or {}).get('commit', '?')}",
         "flagged": str(sum(c.ok is False for c in checks)),
         "checks": str(len(checks)),
-        "checks_table": _table(["Evaluation", "Check", "Value", "Expected", "Result"], check_table)
-        if checks
-        else ["_no held-out evaluation_"],
+        **check_tables,
         "run_table": _run_table(run),
         "evaluations": f"Evaluations in `metrics.json`: {evaluated}.",
         "rate_table": _metric_table(rows, RATE),
@@ -488,7 +519,7 @@ def render(run: Path, template: Path = TEMPLATE) -> str:
         "residual_table": _residual_table(rows),
         "predictive_table": _predictive_table(rows),
         "score_sections": score_lines,
-        "best_vs_final_table": _best_vs_final(rows),
+        "best_vs_final_table": _best_vs_final(all_rows),
         "compute_table": _compute_table(run),
         "plots_list": _plots_list(run),
         "other_table": _other_table(rows, score_rows, run),

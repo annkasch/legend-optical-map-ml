@@ -126,14 +126,17 @@ def test_checks_flag_what_the_documented_thresholds_reject(tmp_path):
     checks = row_checks(_validation("best"))
     assert _check(checks, "calibration_z").ok
     assert _check(checks, "within_point_spread_z").ok is False
-    assert _check(checks, "residual gain 95 % CI").ok is False
-    assert _check(checks, "residual phi_gain 95 % CI").ok
-    assert _check(checks, "feature phi_0 chi2_per_bin").ok is False
-    assert _check(checks, "feature phi_0 max_abs_z").ok is False
-    assert _check(checks, "feature theta_0 max_abs_z").ok
+    assert _check(checks, "gain 95 % CI").ok is False
+    assert _check(checks, "phi_gain 95 % CI").ok
+    assert _check(checks, "phi_0 chi2_per_bin").ok is False
+    assert _check(checks, "phi_0 max_abs_z").ok is False
+    assert _check(checks, "theta_0 max_abs_z").ok
     assert _check(checks, "predictive coverage 1σ").ok is False  # 0.90 vs 0.683 ± 0.047
     assert _check(checks, "predictive coverage 2σ").ok
     assert _check(checks, "within_point_gain_coverage 3σ").ok is None  # too rough to flag
+    groups = {c.name: c.group for c in checks}
+    assert groups["calibration_z"] == "level" and groups["phi_0 max_abs_z"] == "feature"
+    assert groups["gain 95 % CI"] == "residual" and groups["predictive coverage 1σ"] == "coverage"
 
 
 def test_summary_fills_the_template_with_every_result(tmp_path):
@@ -152,7 +155,19 @@ def test_summary_fills_the_template_with_every_result(tmp_path):
     other = text.split("## Other results")[1]
     assert "`brand_new_metric`" in other and "`sampling_audit.json`" in other
     assert "\\|z\\| < 3" in text  # table cells escape the pipe
-    assert "| validation/lf final | calibration_z | -3.5 |" in text
+    # Best checkpoint only; the final one appears in "Best vs final" alone.
+    before_best_vs_final = text.split("## Best vs final checkpoint")[0]
+    assert "final" not in before_best_vs_final.split("## Automatic checks")[1]
+    assert "| validation/lf | `calibration_z` | 0.5 | -3.5 | -4 |" in text
+    for title in (
+        "### Overall level", "### Calibration in bins of p", "### Voxel counts", "### Skill",
+        "### Photon dependence within a voxel", "### Size of the photon dependence",
+        "### Within-voxel gain per voxel", "### Calibration per input feature",
+        "### Residual learnability", "### Predictive coverage",
+    ):  # fmt: skip
+        assert title in text, title
+    spread = text.split("### Size of the photon dependence")[1].split("###")[0]
+    assert "1 of 1 flagged." in spread and "| within_point_spread_z | -5 |" in spread
     assert "train/mixed best | calibration_z" not in text  # training rows are shown, not checked
     assert "donors from rate_validation/hf" in text
     assert "lf_validation_feature_calibration.png`: hits vs Σp" in text
@@ -164,8 +179,8 @@ def test_summary_fills_the_template_with_every_result(tmp_path):
 def test_stream_run_without_design_point_split(tmp_path):
     text = render(_run(tmp_path, stream=True))
     assert "validation/stream best" in text and "| field |" in text
-    assert "residual phi_gain" not in text.split("## Run")[0]  # no split, no check
-    assert "| validation/stream best | residual gain 95 % CI | [-0.001, 0.005] |" in text
+    assert "phi_gain 95 % CI" not in text.split("## Run")[0]  # no split, no check
+    assert "| validation/stream best | gain 95 % CI | [-0.001, 0.005] |" in text
 
 
 def test_summary_is_replaced_and_the_interpretation_kept(tmp_path):

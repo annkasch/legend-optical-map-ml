@@ -32,7 +32,9 @@ GP runs (`mfgp`, `binomial`) have another layout and are refused.
 
 `legend_optical_map_ml/templates/run_summary.md`: per section a fixed text explaining what its
 metrics or test measure and their thresholds (after RESUM_FLEX `docs/evaluation.md`), then one
-`{{placeholder}}` the script replaces with a table. Sections: automatic checks, run settings,
+`{{placeholder}}` the script replaces with a table. Only the best (selected) checkpoint is
+shown; the final checkpoint appears in "Best vs final" alone. Sections: automatic checks (one
+subsection per kind of check, each with a short text on what it shows), run settings,
 rate and event metrics, overall calibration, within design point, calibration per input
 feature, residual learnability test, design-point predictive, scored sets (one subsection per
 score row), best vs final checkpoint, compute, plots (what each file shows), other results.
@@ -44,8 +46,10 @@ does not read.
 
 ## Automatic checks
 
-Held-out rows only (validation and score sets; training rows are shown, not checked). Each
-check lists its threshold; `flag` marks a result worth explaining, not a failed run.
+Held-out rows of the best checkpoint only (validation and score sets; training rows are
+shown, not checked). Each check lists its threshold; `flag` marks a result worth explaining,
+not a failed run. Each kind of check (`CHECK_GROUPS` in the code) has its own subsection and
+placeholder `{{check_<group>}}`.
 
 | Check | Expected | Source |
 |---|---|---|
