@@ -3,8 +3,7 @@
 Application repository: surrogates of the LEGEND liquid-argon (LAr) optical map on top of
 RESUM_FLEX (`../RESUM_FLEX`, editable install in `.venv`, own `CLAUDE.md`). Data handling,
 configs, job scripts and the benchmark live here; models, training, GPs and metrics are
-RESUM_FLEX's: change toolkit code there, application code here. `../countfield` (own repo)
-holds the neural-process / Point Transformer models.
+RESUM_FLEX's: change toolkit code there, application code here.
 
 Start of a task: load only what the task needs, using the table below. It lists every doc in
 `docs/`.
@@ -22,7 +21,6 @@ Start of a task: load only what the task needs, using the table below. It lists 
 | Homogeneous campaign, neural field | `docs/photon-store.md` | `photon_store.py`, `photon_loader.py` |
 | Per-photon truth (repeated photons) | `docs/datasets.md` | `repeat_photons.py` |
 | Compare models, which data a model trains on | `docs/benchmark.md` | `benchmark.py`, `configs/<dataset>/benchmark.yaml` |
-| countfield inputs | `docs/countfield.md` | `scripts/export_*.py` |
 | Submit or check jobs | `docs/slurm.md`, RESUM_FLEX `docs/nersc.md` | `scripts/slurm/` |
 
 ## Concepts
@@ -68,7 +66,7 @@ go to Slurm (`docs/slurm.md`).
   checkpoints and plots in `outputs/`; read a run's `metrics.json`, `compute.json`,
   `experiment.json` or a benchmark `report.md`.
 - Don't commit `outputs/` or data. Don't put application code, paths or configs into
-  RESUM_FLEX or countfield.
+  RESUM_FLEX.
 
 ## Workflow
 After each finished, tested step: commit the code, tests, configs and docs you changed (stage

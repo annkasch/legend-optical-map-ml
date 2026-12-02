@@ -37,8 +37,6 @@ def load(path: Path):
         return load_photon_store_config(path)
     if name == "benchmark.yaml":
         return load_benchmark_config(path)
-    if name.startswith("countfield"):
-        return None  # read by the countfield repository
     if name.startswith("binomial"):
         return load_binomial_config(path)
     if name.startswith("within_point"):

@@ -42,7 +42,7 @@ def _compute(folder, cpu_seconds, core_hours):
 
 def _runs(root):
     """One finished run per kind; returns {kind: run directory}."""
-    runs = {k: root / k for k in ("binomial_gp", "mfgp", "countfield", "event_model")}
+    runs = {k: root / k for k in ("binomial_gp", "mfgp", "event_model")}
     for run in runs.values():
         run.mkdir(parents=True)
     # Binomial GP: two evaluation sets, the benchmark set is the second one.
@@ -78,10 +78,6 @@ def _runs(root):
             ]
         )  # fmt: skip
     )
-    np.savez(runs["countfield"] / "evaluation_rate_validation_hf.npz", **_arrays(TRUE_P * 0.95))
-    (runs["countfield"] / "metrics.json").write_text(
-        json.dumps([dict(group="rate_validation/hf", crps=3.1e-4, predictive_nll=2.41)])
-    )
     folder = runs["event_model"] / "score_rate_validation_hf"  # RESUM_FLEX score stage
     folder.mkdir(parents=True)
     np.savez(
@@ -109,7 +105,6 @@ def _config(tmp_path, runs, **changes):
         models=[
             {"label": "GP", "kind": "binomial_gp", "run": str(runs["binomial_gp"])},
             {"label": "MFGP", "kind": "mfgp", "run": str(runs["mfgp"])},
-            {"label": "NP", "kind": "countfield", "run": str(runs["countfield"])},
             {"label": "MLP + BLL", "kind": "event_model", "run": str(runs["event_model"])},
         ],
         **changes,
@@ -133,7 +128,6 @@ def test_report_scores_every_kind_the_same_way(tmp_path):
     assert mfgp["predictive_nll"] is None  # density NLL dropped
     assert mfgp["bias"] == pytest.approx(1.1 * TRUE_P.mean() / (HITS / N).mean() - 1)
     assert mfgp["delta_nll"] > 0
-    assert rows["NP"]["scores"]["crps"] == 3.1e-4
     # Compute: compute.json of the run plus that of the score stage for the event model.
     assert rows["GP"]["compute"]["cpu_hours"] == pytest.approx(2.0)
     assert rows["MLP + BLL"]["compute"]["core_hours"] == pytest.approx(2.5)
@@ -142,16 +136,16 @@ def test_report_scores_every_kind_the_same_way(tmp_path):
     assert "| GP | " in text and "| MFGP | " in text and "benchmark.png" in text
     for name in ("benchmark.csv", "benchmark.png"):
         assert (report.parent / name).is_file()
-    assert len((report.parent / "benchmark.csv").read_text().splitlines()) == 5
+    assert len((report.parent / "benchmark.csv").read_text().splitlines()) == 4
 
 
 def test_reference_and_mismatched_voxels(tmp_path):
     runs = _runs(tmp_path / "runs")
-    report = run_benchmark(_config(tmp_path, runs, reference="NP"))
+    report = run_benchmark(_config(tmp_path, runs, reference="MFGP"))
     rows = {
         r["label"]: r for r in json.loads((report.parent / "benchmark.json").read_text())["models"]
     }
-    assert rows["NP"]["scores"]["delta_nll"] == 0
+    assert rows["MFGP"]["scores"]["delta_nll"] == 0
     arrays = _arrays(TRUE_P)
     arrays["hits"] = np.roll(HITS, 1)
     np.savez(runs["binomial_gp"] / "evaluation_1.npz", **arrays)
@@ -174,6 +168,8 @@ def test_missing_scoring_file_and_blinded_test(tmp_path):
     with pytest.raises(ValidationError, match="unblind_test"):
         BenchmarkConfig(**raw, partition="rate_test")
     BenchmarkConfig(**raw, partition="rate_test", unblind_test=True)
+    with pytest.raises(ValidationError, match="kind"):  # countfield runs are no longer read
+        BenchmarkConfig(**{**raw, "models": [{**raw["models"][0], "kind": "countfield"}]})
     with pytest.raises(ValidationError, match="unique"):
         BenchmarkConfig(**{**raw, "models": raw["models"] * 2})
     with pytest.raises(ValidationError, match="slurm_job"):  # runs record compute.json

@@ -3,7 +3,6 @@
 # Reads finished runs only. Waiting for the reruns after the RESUM_FLEX design point rename
 # (2026-11-10): replace each vNEXT with the new run version; for a pipeline of several runs,
 # list each run (directory with compute.json, or scores/inference json) under compute.
-# countfield runs record no compute.json: their compute is not reported.
 title: LBNL 5 mm rate models
 partition: rate_validation
 fidelity: hf
@@ -21,9 +20,6 @@ models:
   kind: binomial_gp
   run: ../../outputs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/regression/binomial_mlp_hf/vNEXT/seed0
   note: Ablation, GP on HF train only; compute = MLP training + donor inference + GP fit.
-- label: Neural process
-  kind: countfield
-  run: ../../outputs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/countfield/lbnl_secondment_5mm/seed0
 - label: RESuM MLP → MFGP
   kind: mfgp
   run: ../../outputs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/regression/mfgp_mlp_hf_log/vNEXT/seed0

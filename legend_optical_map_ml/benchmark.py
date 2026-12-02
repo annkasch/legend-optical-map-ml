@@ -10,7 +10,6 @@ kind            file read from ``run``
 ==============  ==========================================================================
 binomial_gp     ``evaluation_<e>.npz`` (RESUM_FLEX binomial GP; ``e`` from metrics.json)
 mfgp            ``evaluation_<e>.npz`` (RESUM_FLEX MFGP, target level)
-countfield      ``evaluation_<partition>_<fidelity>.npz`` (countfield run)
 event_model     ``score.json`` and ``<partition>_<fidelity>_<checkpoint>_predictive.npz`` of the
                 RESUM_FLEX ``score`` stage (directory ``score``, default
                 ``<run>/score_<partition>_<fidelity>``)
@@ -52,7 +51,7 @@ class ComputeSource(StrictModel):
 
 class BenchmarkModel(StrictModel):
     label: str
-    kind: Literal["binomial_gp", "mfgp", "countfield", "event_model"]
+    kind: Literal["binomial_gp", "mfgp", "event_model"]
     run: Path
     # event_model only: output directory of the RESUM_FLEX score stage (default
     # <run>/score_<partition>_<fidelity>), the scored checkpoint, and which photons it was scored
@@ -179,12 +178,6 @@ def load_prediction(model: BenchmarkModel, partition: str, fidelity: str) -> Vox
         path = run / f"evaluation_{row['evaluation']}.npz"
         # The MFGP's predictive_nll is a density, not a count mass.
         native = _native(row, count_nll=model.kind == "binomial_gp")
-    elif model.kind == "countfield":
-        rows = [r for r in _rows(run / "metrics.json") if r.get("group") == key]
-        if not rows:
-            raise ValueError(f"{run}: no evaluation of {key} in metrics.json")
-        path = run / f"evaluation_{partition}_{fidelity}.npz"
-        native = _native(rows[0], count_nll=True)
     else:
         folder = score_directory(model, partition, fidelity)
         report = folder / "score.json"

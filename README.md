@@ -13,10 +13,7 @@ specific to the optical-map application:
   - event models: [MLP](configs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/mlp.yaml), MLP with a Bayesian
     last layer (`mlp_bll`), neural fields (`field_f1` … `field_f8`, maximum Fourier frequency);
   - GPs: binomial count GP (`binomial`, with the MLP covariate: `binomial.mlp`,
-    `binomial.mlp_lf2`), log-space MFGP on the MLP mean (`mfgp.log`) or raw LF (`mfgp.raw_lf.log`);
-  - [countfield](https://github.com/annkasch/countfield) runs (`configs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/countfield*.yaml`):
-    neural process and Point Transformer variants.
-- `scripts/`: `export_counts.py` / `export_photons.py` (countfield inputs).
+    `binomial.mlp_lf2`), log-space MFGP on the MLP mean (`mfgp.log`) or raw LF (`mfgp.raw_lf.log`).
 - `scripts/slurm/`: Perlmutter job scripts for individual stages and dependent pipelines.
 - `docs/`: one short file per topic, listed in the routing table of [CLAUDE.md](CLAUDE.md).
 
@@ -83,8 +80,8 @@ Test sets stay blinded until a config sets `unblind_test: true`.
 ## Documentation
 
 The routing table in [CLAUDE.md](CLAUDE.md) lists one file per topic and when to read it: design, datasets,
-data configs, preparation, event cache, run configs, photon store, benchmark, countfield
-exports and Slurm. Toolkit topics (models, training, GPs, metrics): the
+data configs, preparation, event cache, run configs, photon store, benchmark and
+Slurm. Toolkit topics (models, training, GPs, metrics): the
 [RESUM_FLEX docs index](https://github.com/annkasch/RESUM_FLEX/blob/main/docs/index.md).
 
 ## Tests

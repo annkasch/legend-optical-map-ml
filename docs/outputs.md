@@ -3,8 +3,8 @@
 Run and data folders under `outputs/` are grouped by the data set they were built from; the
 configs that make them sit in `configs/<same folder>/` with short names: `data.yaml`,
 `photons.yaml`, `benchmark.yaml`, one file per model (`mlp.yaml`, `mlp_bll.yaml`,
-`binomial.mlp_lf2.yaml`, `mfgp.log.yaml`, `field_f4.yaml`, `countfield.pt.yaml`). A run config
-lives in the folder of its training data, like its run (`tests/test_configs.py` checks both).
+`binomial.mlp_lf2.yaml`, `mfgp.log.yaml`, `field_f4.yaml`). A run config lives in the folder
+of its training data, like its run (`tests/test_configs.py` checks both).
 
 ```
 outputs/
@@ -15,7 +15,6 @@ outputs/
       views/<name>/            further views of the same data (data-config.md, Views)
     event_learning/<model>/vN/seedN  networks: MLP, CNP, BLL MLP, neural field
     regression/<model>/vN/seedN      GPs: binomial_*, mfgp_*
-    countfield/                exports (*_counts.npz, *_photons.npz) and countfield runs
   photon_<volume>/             one homogeneous photon box
     data/                      photon store: the store YAML's `store:` (photon-store.md)
     event_learning/<model>/vN/seedN  networks trained on that photon store

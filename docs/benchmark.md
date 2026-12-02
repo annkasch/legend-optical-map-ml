@@ -12,8 +12,8 @@ the **rate model**: the model that outputs this rate, a GP or an equivalent alte
 | Benchmark | `rate_validation/hf`; `rate_test/hf` once at the end | every rate model |
 
 1. **Rate models get the same data.** Every model that outputs the voxel rate trains on
-   LF2 + HF train: the binomial GP, the MFGP, the neural process, and a network with a
-   Bayesian last layer or a neural field (`train_sets` in the run config). Networks select
+   LF2 + HF train: the binomial GP, the MFGP, and a network with a Bayesian last layer or a
+   neural field (`train_sets` in the run config). Networks select
    their checkpoint on LF validation.
 2. **Support models are part of a pipeline.** A network that only supplies inputs to a GP
    (NN + GP) trains on LF train and is selected on LF validation. It predicts the LF2 voxels
@@ -62,14 +62,13 @@ The tool only reads finished runs, so it is cheap (fine on a login node). Each e
 | kind | prediction read from the run |
 |---|---|
 | `binomial_gp`, `mfgp` | `evaluation_<e>.npz` of the benchmark set (MFGP: target level) |
-| `countfield` | `evaluation_<partition>_<fidelity>.npz` |
 | `event_model` | `score.json` and `<partition>_<fidelity>_<checkpoint>_predictive.npz` of the `score` stage (`score`: its directory, default `<run>/score_<partition>_<fidelity>`; `checkpoint`; `event_inputs`: `donors` (default, the protocol) or `own`); score first: `core.surrogates score configs/<dataset>/score.<model>.yaml` |
 
 `compute` lists every run of the model's pipeline (`path:`): a run directory (`compute.json`)
 or a json file with a `compute` entry. Without it, the run's own records are used (event
-models: run plus score stage); countfield runs record none. All models must score the same voxels
-in the same order; `reference` names the model for the paired NLL difference. Test
-partitions need `unblind_test: true`.
+models: run plus score stage). All models must score the same voxels in the same order;
+`reference` names the model for the paired NLL difference. Test partitions need
+`unblind_test: true`.
 
 `output_directory` receives `report.md` (table, definitions, runs), `benchmark.csv`,
 `benchmark.json` (with the resolved `config` and the `code` that wrote it, `outputs.md`) and
