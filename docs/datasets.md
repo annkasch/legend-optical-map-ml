@@ -25,8 +25,8 @@ y 0.315-0.435, z 0.2975-0.4525 m, 25×25×32 grid. File names
 - 7 LF_sim voxels near x≈0.425, y≈0.37 are only partly filled (they overlap a Ge detector);
   they stay as normal voxels.
 - Ian's reboost HF maps (`iwang/output_maps_new`) store the same per-voxel hit ratio as the
-  raw outputs (checked 2026-11-02, `analysis/2026-11-02_hf_maps`); use the raw outputs. Only
-  per-channel maps would add information (a different target).
+  raw outputs (checked 2026-11-02); use the raw outputs. Only per-channel maps would add
+  information (a different target).
 
 ## `voxel_sets_x-800-600_y+50+250_z+400+600_5mm` (Sofia Calgaro, LBNL secondment)
 
@@ -42,8 +42,7 @@ GP_val (500) is split seeded 50/50 into `rate_validation` / `rate_test`; no `evt
   validation and test disjoint instead.
 - Its reboost maps (`.../voxel_sets_x+600+800_y-250-50_z+400+600_5mm/maps`) are empty: y
   binning typo (-0.5 instead of -0.05 m). Not needed: the raw outputs are used.
-- Results so far: `analysis/2026-11-03_lbnl_model_comparison/README.md`; benchmark config
-  `configs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/benchmark.yaml`.
+- Benchmark config: `configs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/benchmark.yaml`.
 
 ## `voxel_sets_x+300+500_y-100+100_z-100+100_5mm`, `photon_x+300+500_y-100+100_z-100+100` (own genesis-remage campaign)
 

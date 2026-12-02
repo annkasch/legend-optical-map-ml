@@ -6,8 +6,8 @@ configs, job scripts and the benchmark live here; models, training, GPs and metr
 RESUM_FLEX's: change toolkit code there, application code here. `../countfield` (own repo)
 holds the neural-process / Point Transformer models.
 
-Start of a task: read `.claude/status.md` if it exists (local, open items only). Then load
-only what the task needs, using the table below. It lists every doc in `docs/`.
+Start of a task: load only what the task needs, using the table below. It lists every doc in
+`docs/`.
 
 | Task | Read | Code |
 |---|---|---|
@@ -24,7 +24,6 @@ only what the task needs, using the table below. It lists every doc in `docs/`.
 | Compare models, which data a model trains on | `docs/benchmark.md` | `benchmark.py`, `configs/<dataset>/benchmark.yaml` |
 | countfield inputs | `docs/countfield.md` | `scripts/export_*.py` |
 | Submit or check jobs | `docs/slurm.md`, RESUM_FLEX `docs/nersc.md` | `scripts/slurm/` |
-| Earlier results of a question | `analysis/<date_topic>/README.md` (if present) | |
 
 ## Concepts
 - voxel = design point θ (centre), photon = event φ (vertex offset, momentum), outcome =
@@ -60,8 +59,7 @@ go to Slurm (`docs/slurm.md`).
 - Data: use raw simulation outputs, not reboost maps. Exclude only truncated or broken files
   (`exclude_files`); keep voxels partly overlapping a Ge detector as normal voxels. New
   campaigns sample validation and test disjoint; don't add split rules to repair overlaps.
-- Ad-hoc analyses go to `analysis/YYYY-MM-DD_topic/` (scripts, results, a short `README.md`
-  with the finding), never committed; large intermediates to `outputs/`.
+- Large intermediates go to `outputs/`.
 - Style: ruff (line 100, E,F,I,B,UP, py311), type hints, a synthetic-fixture test per change.
   Check the code rather than guess; ask when intent or data format is unclear.
 
@@ -69,13 +67,13 @@ go to Slurm (`docs/slurm.md`).
 - Don't read `.venv/`, raw LH5 files (inspect with a short h5py script), or arrays,
   checkpoints and plots in `outputs/`; read a run's `metrics.json`, `compute.json`,
   `experiment.json` or a benchmark `report.md`.
-- Don't commit `outputs/`, `analysis/`, `.claude/` or data. Don't put application code, paths
-  or configs into RESUM_FLEX or countfield.
+- Don't commit `outputs/` or data. Don't put application code, paths or configs into
+  RESUM_FLEX or countfield.
 
 ## Workflow
 After each finished, tested step: commit the code, tests, configs and docs you changed (stage
 files explicitly, leave the user's uncommitted edits out) and push the current branch to
-`origin`. Never commit the local files (`.claude/`, `analysis/`, `outputs/`).
+`origin`. Never commit `outputs/`.
 
 ## Keeping context current
 - Facts about the code, data or datasets go into the matching doc (one topic per file, listed
@@ -83,6 +81,3 @@ files explicitly, leave the user's uncommitted edits out) and push the current b
   the table above.
 - When you add, rename or remove modules, commands, datasets or rules, update this file and
   the doc in the same commit.
-- `.claude/status.md`: open items only, one line each, dated; delete finished items at the end
-  of each task. Also update it after work without a commit: submitted or cancelled jobs,
-  analyses, decisions, a task stopped halfway (the Stop hook prompts only after commits).
