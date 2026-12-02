@@ -10,7 +10,7 @@ the repository root, default to account m2676, `debug` QOS and 15 min, and log t
 | `train_surrogate.sbatch CONFIG.yaml [train\|mfgp\|binomial\|within_point\|residual\|score] [ARGS...]` | CPU node, one stage; `BLAS_THREADS` (default 1); ARGS go to the stage, e.g. `train --run-seed 1` |
 | `predict_surrogate.sbatch CHECKPOINT DATA_DIR PARTITION [options]` | CPU node, context-free mean prediction |
 | `submit_surrogate_pipeline.sh RUN.yaml GP.yaml [sbatch options]` | train → predict → MFGP as dependent jobs |
-| `train_photon_field.sbatch CONFIG.yaml` | GPU node, `core.surrogates stream`; NERSC `pytorch` module, RESUM_FLEX from `RESUM_FLEX_ROOT` (default `../RESUM_FLEX`); `--gpus-per-node=4` runs DDP via torchrun |
+| `train_photon_field.sbatch CONFIG.yaml` | GPU node, `core.surrogates stream`; NERSC `pytorch` module, RESUM_FLEX from `RESUM_FLEX_ROOT`, else the checkout installed into `.venv` (README setup; same as the CPU jobs); `--gpus-per-node=4` runs DDP via torchrun |
 
 GP fits need many BLAS threads: `BLAS_THREADS=32` for `mfgp` / `binomial` (with 1 thread
 the LBNL binomial GP timed out after 4 h; with 32 it took 34 min). Give a long time limit only

@@ -2,7 +2,8 @@
 # Train a neural field on a photon store on Perlmutter GPU nodes, from the repository root:
 #   sbatch scripts/slurm/train_photon_field.sbatch configs/photon_<volume>/field_CONFIG.yaml
 # Uses the NERSC pytorch module (CUDA PyTorch) with RESUM_FLEX and this package on PYTHONPATH
-# (RESUM_FLEX checkout: RESUM_FLEX_ROOT, default ../RESUM_FLEX). Several GPUs per node:
+# (RESUM_FLEX checkout: RESUM_FLEX_ROOT if set, else the one installed into this checkout's
+# .venv by the README setup; RESUM_PYTHON overrides that interpreter). Several GPUs per node:
 #   sbatch --gpus-per-node=4 scripts/slurm/train_photon_field.sbatch CONFIG.yaml
 # runs one rank per GPU with torchrun (DistributedDataParallel).
 # Defaults: account m2676, debug QOS, 15 min, 1 GPU. Real runs: -q regular -t HH:MM:SS.
@@ -19,8 +20,21 @@
 set -euo pipefail
 config=${1:?usage: sbatch scripts/slurm/train_photon_field.sbatch CONFIG.yaml}
 cd "$SLURM_SUBMIT_DIR"
+if [[ -n "${RESUM_FLEX_ROOT:-}" ]]; then
+    resum=$(realpath "$RESUM_FLEX_ROOT")
+else
+    # The checkout the CPU jobs use: where this checkout's environment imports RESUM_FLEX from.
+    python_exe=${RESUM_PYTHON:-.venv/bin/python}
+    resum=$("$python_exe" -I -c \
+        'import pathlib, core; print(pathlib.Path(core.__file__).resolve().parents[1])' \
+        2>/dev/null) || resum=""
+fi
+if [[ -z "$resum" || ! -d "$resum/core" ]]; then
+    echo "RESUM_FLEX checkout not found: set RESUM_FLEX_ROOT or install RESUM_FLEX into" \
+        "${RESUM_PYTHON:-.venv/bin/python}'s environment (README setup)." >&2
+    exit 2
+fi
 module load pytorch
-resum=$(realpath "${RESUM_FLEX_ROOT:-../RESUM_FLEX}")
 export PYTHONPATH="$resum:$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export OMP_NUM_THREADS=4
 gpus=${SLURM_GPUS_PER_NODE:-1}

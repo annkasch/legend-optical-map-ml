@@ -1,7 +1,8 @@
 # legend-optical-map-ml — agent brief
 
 Application repository: surrogates of the LEGEND liquid-argon (LAr) optical map on top of
-RESUM_FLEX (`../RESUM_FLEX`, editable install in `.venv`, own `CLAUDE.md`). Data handling,
+RESUM_FLEX (separate checkout, editable install in `.venv` per the README setup, own
+`CLAUDE.md`). Data handling,
 configs, job scripts and the benchmark live here; models, training, GPs and metrics are
 RESUM_FLEX's: change toolkit code there, application code here.
 
