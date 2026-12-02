@@ -74,6 +74,8 @@ On `$PSCRATCH` (`/pscratch/sd/a/aschuetz/genesis-remage/`; purge policy, data ca
   has LAr has one 5000-photon HF run (60 260 of the 64 000; `run20001`-`run79120` from the
   `--hf-rest` simulation, also the 500 voxels `rate_1_val` took over from `rate_2_val`).
   `rateV_3_2925` holds 1170 photons only (voxel almost all HPGe / copper).
+  Benchmark config (`rate_validation/hf`, rate models of this voxel set and the fields of the
+  photon store): `configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/benchmark.yaml`.
 - Homogeneous box `box_x+300+500_y-100+100_z-100+100` (32 chunks of 400k isotropic photons,
   9.68 ± 0.22 eV) → photon store `outputs/photon_x+300+500_y-100+100_z-100+100/data` (moved from `$PSCRATCH`
   2026-11-07; `configs/photon_x+300+500_y-100+100_z-100+100/photons.yaml`, `docs/photon-store.md`).

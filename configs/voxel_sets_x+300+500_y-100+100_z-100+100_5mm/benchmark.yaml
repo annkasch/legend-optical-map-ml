@@ -1,0 +1,45 @@
+# Benchmark of the box 5 mm rate models on rate_validation/hf (docs/benchmark.md):
+#   .venv/bin/python -m legend_optical_map_ml.benchmark configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/benchmark.yaml
+# Reads finished runs only (login node). rate_validation = all 1000 rate_1_val voxels, 5000
+# photons each; runs evaluated on the old gp_validation (500 voxels) cannot enter. Missing until
+# rerun on the current view: binomial GP, MFGP on raw LF (2026-12-02). The neural fields are
+# trained on the photon store of the same box (photon_x+300+500_y-100+100_z-100+100) and scored
+# on these voxels. Event models: compute = run + score stage (default).
+title: Box 5 mm rate models
+partition: rate_validation
+fidelity: hf
+reference: MLP + BLL lr3e-3
+output_directory: /global/cfs/projectdirs/m2676/users/aschuetz/data/benchmarks/box_5mm_rate_validation
+models:
+- label: MLP + BLL lr3e-3
+  kind: event_model
+  run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_theta_absolute_lr3e-3/v2/seed0
+  note: LF2 + HF train (mlp_bll.theta_absolute.lr3e-3.yaml), the box configuration.
+- label: MLP + BLL LF1 lr3e-3
+  kind: event_model
+  run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0
+  note: LF1 + HF train (mlp_bll.lf1.theta_absolute.lr3e-3.yaml); also the MFGPs' support network.
+- label: MFGP on MLP LF1, log
+  kind: mfgp
+  run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/regression/mfgp_mlp_bll_lf1_hf_log/v1/seed0
+  note: compute = MLP LF1 training + its LF2 prediction + MFGP fit.
+  compute:
+  - path: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0
+  - path: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0/inference/best/rate_unlabeled_lf.json
+  - path: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/regression/mfgp_mlp_bll_lf1_hf_log/v1/seed0
+- label: MFGP on MLP LF1, log, hetnoise
+  kind: mfgp
+  run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/regression/mfgp_mlp_bll_lf1_hf_log_hetnoise/v1/seed0
+  note: As above, the MLP's last-layer variance as per-point noise; compute as above.
+  compute:
+  - path: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0
+  - path: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0/inference/best/rate_unlabeled_lf.json
+  - path: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/regression/mfgp_mlp_bll_lf1_hf_log_hetnoise/v1/seed0
+- label: Field raw + raw
+  kind: event_model
+  run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384/v1/seed0
+  note: Neural field on the photon store, raw position + raw momentum (best stream field).
+- label: Field Fourier f0p5
+  kind: event_model
+  run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_f0p5_cos_lr3e-3_p40_b16384/v1/seed0
+  note: Neural field on the photon store, Fourier encoding up to frequency 0.5 (best Fourier field).
