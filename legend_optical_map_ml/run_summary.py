@@ -1,28 +1,30 @@
 """Run summary: every result of one finished event-model or stream run in one document.
 
-    python -m legend_optical_map_ml.run_summary RUN [--force]
+    python -m legend_optical_map_ml.run_summary RUN
 
-Reads the run's ``metrics.json`` (one row per split, fidelity and checkpoint), every
-``score_*/score.json`` of the RESUM_FLEX ``score`` stage, ``experiment.json``,
-``compute.json`` and the plot files, and writes ``RUN/summary.md``: automatic checks with
-the threshold each uses, then one section per result group with its numbers and an empty
-**Explanation** for whoever reads the results (the agent's rule, ``CLAUDE.local.md``), and a
-findings section. The script explains nothing itself. Keys it does not know are listed under
-"Other results", so nothing is dropped. It never overwrites a summary (the explanation written
-into it would be lost) unless ``--force`` is given. GP runs (``mfgp``, ``binomial``) are not
-covered: their results have another layout. Thresholds: ``docs/run-summary.md``.
+Fills the template ``templates/run_summary.md`` (fixed text explaining each metric and test,
+one ``{{placeholder}}`` per table) with the numbers of the run's ``metrics.json`` (one row per
+split, fidelity and checkpoint), every ``score_*/score.json`` of the RESUM_FLEX ``score``
+stage, ``experiment.json``, ``compute.json`` and its plot files, and writes ``RUN/summary.md``:
+automatic checks with the threshold each uses, then one table per result group. Keys the
+script does not know are listed under "Other results", so nothing is dropped. The summary
+holds no written interpretation and is replaced on every call; the interpretation goes to
+``RUN/interpretation.md``, which this script never writes. GP runs (``mfgp``, ``binomial``)
+are not covered: their results have another layout. Thresholds: ``docs/run-summary.md``.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from legend_optical_map_ml.provenance import code_block
 
-EXPLANATION = "**Explanation:** _to be written_"
+TEMPLATE = Path(__file__).parent / "templates" / "run_summary.md"
+PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 # Result groups of a metrics row (RESUM_FLEX docs/evaluation.md); `_ci68` / `_ci95` partners
 # of these keys are shown with them.
@@ -121,7 +123,7 @@ def _table(header: list[str], rows: list[list[str]]) -> list[str]:
     def cell(text: str) -> str:
         return text.replace("|", "\\|")
 
-    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines = ["| " + " | ".join(cell(h) for h in header) + " |", "|" + "---|" * len(header)]
     lines += ["| " + " | ".join(cell(c) for c in r) + " |" for r in rows]
     return lines
 
@@ -235,59 +237,49 @@ def _held_out(row: dict) -> bool:
     return row.get("split") != "train"
 
 
-def _sections_for_rows(rows: list[dict]) -> list[str]:
-    lines = ["## Rate and event metrics", ""]
-    lines += _metric_table(rows, RATE)
-    lines += ["", EXPLANATION, "", "## Overall calibration", ""]
-    lines += _metric_table(rows, CALIBRATION)
-    lines += ["", EXPLANATION, "", "## Within design point", ""]
-    lines += _metric_table(rows, WITHIN)
-    lines += ["", EXPLANATION, "", "## Calibration per input feature", ""]
+def _feature_table(rows: list[dict]) -> list[str]:
     featured = [r for r in rows if r.get("feature_calibration")]
-    if featured:
-        columns = list(dict.fromkeys(c for r in featured for c in r["feature_calibration"]))
-        table = []
-        for column in columns:
-            cells = []
-            for r in featured:
-                v = r["feature_calibration"].get(column) or {}
-                cells.append(f"{_fmt(v.get('chi2_per_bin'))} / {_fmt(v.get('max_abs_z'))}")
-            table.append([f"`{column}`", *cells])
-        lines += ["chi2 per bin / max |z| per input column.", ""]
-        lines += _table(["Column", *[_label(r) for r in featured]], table)
-    else:
-        lines.append("_not reported_")
-    lines += ["", EXPLANATION, "", "## Residual learnability test", ""]
+    if not featured:
+        return ["_not reported_"]
+    columns = list(dict.fromkeys(c for r in featured for c in r["feature_calibration"]))
+    table = []
+    for column in columns:
+        cells = []
+        for r in featured:
+            v = r["feature_calibration"].get(column) or {}
+            cells.append(f"{_fmt(v.get('chi2_per_bin'))} / {_fmt(v.get('max_abs_z'))}")
+        table.append([f"`{column}`", *cells])
+    header = ["Column (χ² per bin / max |z|)", *[_label(r) for r in featured]]
+    return _table(header, table)
+
+
+def _residual_table(rows: list[dict]) -> list[str]:
     tested = [r for r in rows if r.get("residual_test")]
-    if tested:
-        table = []
-        for gain in RESIDUAL_GAINS:
-            cells = []
-            for r in tested:
-                t = r["residual_test"]
-                cells.append(
-                    f"{_fmt(t.get(gain))} (68 % {_fmt(t.get(f'{gain}_ci68'))}, "
-                    f"95 % {_fmt(t.get(f'{gain}_ci95'))})"
-                )
-            table.append([f"`{gain}`", *cells])
-        for key in RESIDUAL_INFO:
-            if any(key in r["residual_test"] for r in tested):
-                table.append([f"`{key}`", *[_fmt(r["residual_test"].get(key)) for r in tested]])
-        lines += ["Gains in nats per positive.", ""]
-        lines += _table(["Result", *[_label(r) for r in tested]], table)
-    else:
-        lines.append("_not reported (no `residual_test:` in the run config)_")
-    lines += ["", EXPLANATION, "", "## Design-point predictive", ""]
+    if not tested:
+        return ["_not reported (no `residual_test:` in the run config)_"]
+    table = []
+    for gain in RESIDUAL_GAINS:
+        cells = []
+        for r in tested:
+            t = r["residual_test"]
+            cells.append(
+                f"{_fmt(t.get(gain))} (68 % {_fmt(t.get(f'{gain}_ci68'))}, "
+                f"95 % {_fmt(t.get(f'{gain}_ci95'))})"
+            )
+        table.append([f"`{gain}`", *cells])
+    for key in RESIDUAL_INFO:
+        if any(key in r["residual_test"] for r in tested):
+            table.append([f"`{key}`", *[_fmt(r["residual_test"].get(key)) for r in tested]])
+    return _table(["Result", *[_label(r) for r in tested]], table)
+
+
+def _predictive_table(rows: list[dict]) -> list[str]:
     predictive = [r for r in rows if r.get("design_point_predictive")]
-    if predictive:
-        blocks = [{**r["design_point_predictive"], **{k: r[k] for k in META if k in r}}
-                  for r in predictive]  # fmt: skip
-        lines += _metric_table(blocks, PREDICTIVE)
-        lines += ["", *_interval_lines(blocks)]
-    else:
-        lines.append("_not reported_")
-    lines += ["", EXPLANATION, ""]
-    return lines
+    if not predictive:
+        return ["_not reported_"]
+    blocks = [{**r["design_point_predictive"], **{k: r[k] for k in META if k in r}}
+              for r in predictive]  # fmt: skip
+    return [*_metric_table(blocks, PREDICTIVE), "", *_interval_lines(blocks)]
 
 
 def _interval_lines(blocks: list[dict]) -> list[str]:
@@ -306,7 +298,6 @@ def _interval_lines(blocks: list[dict]) -> list[str]:
 
 
 def _best_vs_final(rows: list[dict]) -> list[str]:
-    lines = ["## Best vs final checkpoint", ""]
     pairs = {}
     for r in rows:
         pairs.setdefault((r.get("split"), r.get("fidelity")), {})[r.get("checkpoint")] = r
@@ -321,13 +312,11 @@ def _best_vs_final(rows: list[dict]) -> list[str]:
                     f"{split}/{fidelity}", f"`{key}`", _fmt(best[key]), _fmt(final[key]),
                     _fmt(final[key] - best[key]),
                 ])  # fmt: skip
-    if table:
-        steps = sorted({(r.get("checkpoint"), r.get("step")) for r in rows}, key=str)
-        lines += ["Steps: " + ", ".join(f"{c} {s}" for c, s in steps) + ".", ""]
-        lines += _table(["Evaluation", "Metric", "Best", "Final", "Final − best"], table)
-    else:
-        lines.append("_only one checkpoint evaluated_")
-    return [*lines, "", EXPLANATION, ""]
+    if not table:
+        return ["_only one checkpoint evaluated_"]
+    steps = sorted({(r.get("checkpoint"), r.get("step")) for r in rows}, key=str)
+    lines = ["Steps: " + ", ".join(f"{c} {s}" for c, s in steps) + ".", ""]
+    return lines + _table(["Evaluation", "Metric", "Best", "Final", "Final − best"], table)
 
 
 def _score_sections(run: Path) -> tuple[list[str], list[dict]]:
@@ -347,24 +336,27 @@ def _score_sections(run: Path) -> tuple[list[str], list[dict]]:
                 else f"event inputs: {_fmt(inputs)}"
             )
             lines += [
-                f"## Score: {row.get('partition')}/{row.get('fidelity')}, "
+                f"### {row.get('partition')}/{row.get('fidelity')}, "
                 f"checkpoint {row.get('checkpoint')}",
                 "",
                 f"`{folder.name}/`; {row.get('design_points')} design points, {donors}; "
                 f"{row.get('predictive_distribution')}.",
                 "",
+                *_metric_table([row], PREDICTIVE),
+                "",
+                *_interval_lines([row]),
+                "",
             ]
-            lines += _metric_table([row], PREDICTIVE)
-            lines += ["", *_interval_lines([row]), "", EXPLANATION, ""]
-    return lines, rows
+    return (lines or ["_no score stage run yet_"]), rows
 
 
-def _setup(run: Path, rows: list[dict]) -> list[str]:
+def _run_table(run: Path) -> list[str]:
     experiment_path = run / "experiment.json"
     experiment = json.loads(experiment_path.read_text()) if experiment_path.is_file() else {}
     config = experiment.get("resolved_config") or {}
     model, training = config.get("model") or {}, config.get("training") or {}
     items = [
+        ("config copy", ", ".join(sorted(p.name for p in run.glob("*.yaml"))) or None),
         ("model", model.get("kind")),
         ("architecture", model.get("architecture")),
         ("encoding", model.get("encoding")),
@@ -385,15 +377,10 @@ def _setup(run: Path, rows: list[dict]) -> list[str]:
         ("selection design points", experiment.get("selection_design_points")),
         ("steps", experiment.get("steps")),
     ]
-    configs = sorted(p.name for p in run.glob("*.yaml"))
-    lines = ["## Run", "", f"Config copy: {', '.join(f'`{c}`' for c in configs) or '–'}.", ""]
-    lines += _table(["Setting", "Value"], [[k, _fmt(v)] for k, v in items if v is not None])
-    evaluated = ", ".join(sorted({_label(r) for r in rows}))
-    return [*lines, "", f"Evaluations in `metrics.json`: {evaluated}.", "", EXPLANATION, ""]
+    return _table(["Setting", "Value"], [[k, _fmt(v)] for k, v in items if v is not None])
 
 
-def _compute(run: Path) -> list[str]:
-    lines = ["## Compute", ""]
+def _compute_table(run: Path) -> list[str]:
     table = []
     for path in [run / "compute.json", *sorted(run.glob("score_*/compute.json"))]:
         if not path.is_file():
@@ -403,21 +390,20 @@ def _compute(run: Path) -> list[str]:
             f"`{path.relative_to(run)}`", _fmt(total.get("wall_seconds", 0) / 3600),
             _fmt(total.get("cpu_seconds", 0) / 3600), _fmt(total.get("core_hours")),
         ])  # fmt: skip
-    lines += _table(["Record", "Wall h", "CPU h", "Core h"], table) if table else ["_none_"]
-    return [*lines, ""]
+    return _table(["Record", "Wall h", "CPU h", "Core h"], table) if table else ["_none_"]
 
 
-def _plots(run: Path) -> list[str]:
-    lines = ["## Plots", ""]
+def _plots_list(run: Path) -> list[str]:
     files = sorted(p.relative_to(run) for p in run.glob("*.png"))
     files += sorted(p.relative_to(run) for p in run.glob("score_*/*.png"))
+    lines = []
     for path in files:
         meaning = next((v for k, v in PLOTS.items() if path.name.endswith(k)), "no description")
         lines.append(f"- `{path}`: {meaning}")
-    return [*(lines if files else [*lines, "_none_"]), ""]
+    return lines or ["_none_"]
 
 
-def _other(rows: list[dict], score_rows: list[dict], run: Path) -> list[str]:
+def _other_table(rows: list[dict], score_rows: list[dict], run: Path) -> list[str]:
     known_row = set(META) | set(NESTED)
     for keys in (RATE, CALIBRATION, WITHIN):
         known_row |= {k for r in rows for k in _consumed(r, keys)}
@@ -444,11 +430,10 @@ def _other(rows: list[dict], score_rows: list[dict], run: Path) -> list[str]:
                 table.append([_label(r), f"`{key}`", _fmt(value)])
     read = {"metrics.json", "experiment.json", "compute.json", "history.json"}
     unread = sorted(p.name for p in run.glob("*.json") if p.name not in read)
-    lines = ["## Other results", ""]
-    lines += _table(["Evaluation", "Key", "Value"], table) if table else ["_none_"]
+    lines = _table(["Evaluation", "Key", "Value"], table) if table else ["_none_"]
     if unread:
         lines += ["", "Result files not summarized: " + ", ".join(f"`{n}`" for n in unread) + "."]
-    return [*lines, "", EXPLANATION, ""]
+    return lines
 
 
 def load_rows(run: Path) -> list[dict]:
@@ -463,53 +448,59 @@ def load_rows(run: Path) -> list[dict]:
     return rows
 
 
-def render(run: Path) -> str:
+def fill(template: str, values: dict[str, str]) -> str:
+    """Replace every ``{{name}}``; a placeholder without a value, or a value without its
+    placeholder, is an error (template and script must stay in step)."""
+    names = set(PLACEHOLDER.findall(template))
+    if missing := sorted(names - set(values)):
+        raise ValueError(f"template placeholders without a value: {missing}")
+    if unused := sorted(set(values) - names):
+        raise ValueError(f"values without a placeholder in the template: {unused}")
+    return PLACEHOLDER.sub(lambda m: values[m.group(1)], template)
+
+
+def render(run: Path, template: Path = TEMPLATE) -> str:
     run = Path(run)
     rows = load_rows(run)
     score_lines, score_rows = _score_sections(run)
     checks = [c for r in rows if _held_out(r) for c in row_checks(r)]
     checks += [c for r in score_rows for c in row_checks(r)]
     code = code_block()
-    flagged = sum(c.ok is False for c in checks)
-    lines = [
-        f"# Run summary: {run.parent.parent.name}/{run.parent.name}/{run.name}",
-        "",
-        f"Run: `{run}`. Numbers from the run's files (`legend_optical_map_ml.run_summary`, "
-        f"commit {code.get('commit', '?')}, RESUM_FLEX "
-        f"{(code.get('resum_flex') or {}).get('commit', '?')}); meanings and thresholds: "
-        "RESUM_FLEX `docs/evaluation.md`, `docs/run-summary.md`. The explanations are written "
-        "by whoever reads the results, not by the script.",
-        "",
-        "## Findings",
-        "",
-        "_to be written: what this run's results say, in a few lines; no comparison with "
-        "other runs_",
-        "",
-        f"## Automatic checks ({flagged} of {len(checks)} flagged)",
-        "",
-    ]
     result = {True: "ok", False: "**flag**", None: "shown"}
-    table = [[c.evaluation, c.name, c.value, c.expected, result[c.ok]] for c in checks]
-    lines += _table(["Evaluation", "Check", "Value", "Expected", "Result"], table)
-    lines += ["", EXPLANATION, ""]
-    lines += _setup(run, rows)
-    lines += _sections_for_rows(rows)
-    lines += score_lines
-    lines += _best_vs_final(rows)
-    lines += _compute(run)
-    lines += _plots(run)
-    lines += _other(rows, score_rows, run)
-    return "\n".join(lines)
+    check_table = [[c.evaluation, c.name, c.value, c.expected, result[c.ok]] for c in checks]
+    evaluated = ", ".join(_label(r) for r in rows)
+    tables = {
+        "title": f"{run.parent.parent.name}/{run.parent.name}/{run.name}",
+        "run": str(run),
+        "code": f"commit {code.get('commit', '?')}, RESUM_FLEX "
+        f"{(code.get('resum_flex') or {}).get('commit', '?')}",
+        "flagged": str(sum(c.ok is False for c in checks)),
+        "checks": str(len(checks)),
+        "checks_table": _table(["Evaluation", "Check", "Value", "Expected", "Result"], check_table)
+        if checks
+        else ["_no held-out evaluation_"],
+        "run_table": _run_table(run),
+        "evaluations": f"Evaluations in `metrics.json`: {evaluated}.",
+        "rate_table": _metric_table(rows, RATE),
+        "calibration_table": _metric_table(rows, CALIBRATION),
+        "within_table": _metric_table(rows, WITHIN),
+        "feature_table": _feature_table(rows),
+        "residual_table": _residual_table(rows),
+        "predictive_table": _predictive_table(rows),
+        "score_sections": score_lines,
+        "best_vs_final_table": _best_vs_final(rows),
+        "compute_table": _compute_table(run),
+        "plots_list": _plots_list(run),
+        "other_table": _other_table(rows, score_rows, run),
+    }
+    values = {k: v if isinstance(v, str) else "\n".join(v).rstrip() for k, v in tables.items()}
+    return fill(Path(template).read_text(), values)
 
 
-def write_summary(run, *, force: bool = False) -> Path:
+def write_summary(run) -> Path:
+    """Write ``RUN/summary.md`` (replaced on every call; ``interpretation.md`` is not touched)."""
     path = Path(run) / "summary.md"
-    if path.exists() and not force:
-        raise FileExistsError(
-            f"{path} exists and may hold written explanations; pass --force to replace it"
-        )
-    text = render(Path(run))
-    path.write_text(text)
+    path.write_text(render(Path(run)))
     return path
 
 
@@ -518,9 +509,8 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("run", help="finished run directory (event model or stream)")
-    parser.add_argument("--force", action="store_true", help="replace an existing summary.md")
     args = parser.parse_args(argv)
-    print(write_summary(args.run, force=args.force), flush=True)
+    print(write_summary(args.run), flush=True)
 
 
 if __name__ == "__main__":

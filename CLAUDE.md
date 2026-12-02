@@ -48,7 +48,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 .venv/bin/python -m core.surrogates residual configs/<dataset>/residual.<model>.yaml  # finished run
 .venv/bin/python -m core.surrogates score configs/<dataset>/score.<model>.yaml  # benchmark score
 .venv/bin/python -m legend_optical_map_ml.benchmark configs/<dataset>/benchmark.yaml  # reads runs only
-.venv/bin/python -m legend_optical_map_ml.run_summary RUN  # RUN/summary.md, never overwritten
+.venv/bin/python -m legend_optical_map_ml.run_summary RUN  # regenerates RUN/summary.md
 ```
 Login nodes: one single-threaded process of up to ~15 min; real data, GP fits and training
 go to Slurm (`docs/slurm.md`).

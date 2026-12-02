@@ -20,6 +20,9 @@ dependencies = [
 [tool.setuptools.packages.find]
 include = ["legend_optical_map_ml*"]
 
+[tool.setuptools.package-data]
+legend_optical_map_ml = ["templates/*.md"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from legend_optical_map_ml.run_summary import load_rows, render, row_checks, write_summary
+from legend_optical_map_ml.run_summary import fill, load_rows, render, row_checks, write_summary
 
 
 def _validation(checkpoint, **changes):
@@ -136,18 +136,19 @@ def test_checks_flag_what_the_documented_thresholds_reject(tmp_path):
     assert _check(checks, "within_point_gain_coverage 3σ").ok is None  # too rough to flag
 
 
-def test_summary_holds_every_result_and_one_explanation_per_section(tmp_path):
+def test_summary_fills_the_template_with_every_result(tmp_path):
     text = render(_run(tmp_path))
     for section in (
-        "## Findings", "## Automatic checks", "## Run", "## Rate and event metrics",
-        "## Overall calibration", "## Within design point", "## Calibration per input feature",
-        "## Residual learnability test", "## Design-point predictive",
-        "## Score: rate_validation/hf, checkpoint best", "## Best vs final checkpoint",
-        "## Compute", "## Plots", "## Other results",
+        "## Automatic checks", "## Run", "## Rate and event metrics", "## Overall calibration",
+        "## Within design point", "## Calibration per input feature",
+        "## Residual learnability test", "## Design-point predictive", "## Scored sets",
+        "### rate_validation/hf, checkpoint best", "## Best vs final checkpoint", "## Compute",
+        "## Plots", "## Other results",
     ):  # fmt: skip
         assert section in text, section
-    # Every result section ends with an explanation to write (compute and plots need none).
-    assert text.count("**Explanation:** _to be written_") == 11
+    assert "{{" not in text and "Explanation" not in text and "## Findings" not in text
+    assert "Whether anything learnable is left" in text  # the template's fixed text
+    assert "| Column (χ² per bin / max \\|z\\|) |" in text  # header pipes escaped
     other = text.split("## Other results")[1]
     assert "`brand_new_metric`" in other and "`sampling_audit.json`" in other
     assert "\\|z\\| < 3" in text  # table cells escape the pipe
@@ -167,15 +168,22 @@ def test_stream_run_without_design_point_split(tmp_path):
     assert "| validation/stream best | residual gain 95 % CI | [-0.001, 0.005] |" in text
 
 
-def test_existing_summary_is_kept_unless_forced(tmp_path):
+def test_summary_is_replaced_and_the_interpretation_kept(tmp_path):
     run = _run(tmp_path)
     path = write_summary(run)
-    path.write_text("explanations written by hand")
-    with pytest.raises(FileExistsError, match="--force"):
-        write_summary(run)
-    assert path.read_text() == "explanations written by hand"
-    write_summary(run, force=True)
+    path.write_text("stale")
+    (run / "interpretation.md").write_text("written by the reader")
+    assert write_summary(run) == path
     assert path.read_text().startswith("# Run summary: model/v1/seed0")
+    assert (run / "interpretation.md").read_text() == "written by the reader"
+
+
+def test_template_and_values_must_match():
+    assert fill("a {{x}} b", {"x": "1"}) == "a 1 b"
+    with pytest.raises(ValueError, match="without a value"):
+        fill("{{x}} {{y}}", {"x": "1"})
+    with pytest.raises(ValueError, match="without a placeholder"):
+        fill("{{x}}", {"x": "1", "y": "2"})
 
 
 def test_gp_runs_are_refused(tmp_path):

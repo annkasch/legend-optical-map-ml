@@ -4,11 +4,20 @@ One document per finished event-model or stream run with all of its own results;
 comparison with other runs or models (that is the benchmark's job, `benchmark.md`).
 
 ```bash
-.venv/bin/python -m legend_optical_map_ml.run_summary RUN [--force]
+.venv/bin/python -m legend_optical_map_ml.run_summary RUN
 ```
 
 Reads the run, never changes its results, and writes `RUN/summary.md`. Login node; seconds.
-Run it after training and after every `score` stage of the run, so the score sections are in.
+Run it after training and again after every `score` stage of the run, so the score sections
+are in: the summary holds no hand-written text and is replaced on every call.
+
+Two files per run:
+
+- `summary.md`: generated. The template explains every metric and test; the script fills in
+  the numbers.
+- `interpretation.md`: written by whoever reads the results (for the agent: `CLAUDE.local.md`),
+  from `summary.md`; what the results mean for this run, why checks flag, how they fit
+  together. The script never writes or reads it.
 
 ## What it reads
 
@@ -19,21 +28,19 @@ Run it after training and after every `score` stage of the run, so the score sec
 
 GP runs (`mfgp`, `binomial`) have another layout and are refused.
 
-## Sections
+## Template
 
-Findings (empty), automatic checks, run settings, rate and event metrics, overall
-calibration, within design point, calibration per input feature, residual learnability test,
-design-point predictive, one section per score row, best vs final checkpoint, compute, plots
-(what each file shows), other results. Every result section ends with an empty
-**Explanation**: the script only puts in numbers; what they mean for the run, and how the
-results fit together, is written by whoever reads them (`CLAUDE.local.md` for the agent).
-Metric definitions: RESUM_FLEX `docs/evaluation.md`.
+`legend_optical_map_ml/templates/run_summary.md`: per section a fixed text explaining what its
+metrics or test measure and their thresholds (after RESUM_FLEX `docs/evaluation.md`), then one
+`{{placeholder}}` the script replaces with a table. Sections: automatic checks, run settings,
+rate and event metrics, overall calibration, within design point, calibration per input
+feature, residual learnability test, design-point predictive, scored sets (one subsection per
+score row), best vs final checkpoint, compute, plots (what each file shows), other results.
+Edit the wording there without touching code; a placeholder without a value, or a value
+without a placeholder, is an error.
 
 Nothing is dropped: keys the script does not know go to "Other results", with json files it
 does not read.
-
-An existing `summary.md` is never overwritten, since it holds the written explanation;
-`--force` replaces it (the explanation is lost).
 
 ## Automatic checks
 
