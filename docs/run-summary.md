@@ -47,7 +47,7 @@ placeholder `{{check_<group>}}`.
 | Check | Expected | Source |
 |---|---|---|
 | `calibration_z`, `within_point_spread_z` | \|z\| < 3 | evaluation.md |
-| `calibration_chi2_per_bin`, feature `chi2_per_bin` | ≤ 2 (≈ 1 for a right model) | own: p ≈ 0.03 for 10 bins |
+| `calibration_chi2_per_bin`, feature `chi2_per_bin` | ≤ χ²₃%(N) / N, N = bins (≈ 1 for a right model; 1.99 for 10, 1.67 for 20) | own: a right model exceeds it in 3 % of cases (sum of N bin z² is χ² with N degrees of freedom); N = RESUM_FLEX `CALIBRATION_BINS` (10) for the overall check, the run's `feature_calibration.bins` for the features |
 | feature `max_abs_z` | < 3 | own, as `calibration_z` |
 | `design_point_z_mean` | 0 within 3 / √B | own: z has unit variance |
 | `design_point_z2_mean` | 1 within 3 √(2/B) | own: Gaussian z |

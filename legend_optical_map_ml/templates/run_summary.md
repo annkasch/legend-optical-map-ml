@@ -27,7 +27,9 @@ observed? \|z\| ≥ 3 means the overall rate is biased (sign: negative = too man
 
 `calibration_chi2_per_bin`: photons binned by their predicted p, hits vs Σp per bin. ≈ 1 if p
 is right everywhere; large values mean p is wrong in some range of p even when the overall
-level is right (for example a too wide or too narrow spread of p).
+level is right (for example a too wide or too narrow spread of p). It is the mean over N
+equal-count bins of z² = (hits − Σp)² / Σp(1−p); flagged above the value a right model exceeds
+in 3 % of cases, which depends on N (1.99 for 10 bins; the same rule for the feature checks).
 
 {{check_binned}}
 
@@ -72,7 +74,7 @@ only on average. 3σ is shown without a flag (too few null draws to judge it).
 
 ### Calibration per input feature
 
-Per input column, photons binned by its value: χ² per bin above 2 or a bin with \|z\| ≥ 3
+Per input column, photons binned by its value: χ² per bin above the threshold or a bin with \|z\| ≥ 3
 names the input along which p is wrong. An overall level offset raises every column at once.
 
 {{check_feature}}

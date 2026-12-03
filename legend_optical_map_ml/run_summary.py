@@ -20,6 +20,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.surrogates.evaluation import CALIBRATION_BINS
+from scipy.stats import chi2 as chi2_distribution
+
 from legend_optical_map_ml.provenance import code_block
 
 TEMPLATE = Path(__file__).parent / "templates" / "run_summary.md"
@@ -69,7 +72,16 @@ BEST_VS_FINAL = (
 )  # fmt: skip
 NOMINAL = {"1": 0.682689, "2": 0.954500, "3": 0.997300}
 SIGMA_KEYS = {"1sigma": "1", "2sigma": "2", "3sigma": "3"}
-CHI2_FLAG = 2.0  # own choice: per-bin chi2 of 10 bins above 2 has p ≈ 0.03 for a right model
+CHI2_TAIL = 0.03  # own choice: a right model flags a chi2-per-bin check in 3 % of cases
+
+
+def chi2_flag(bins: int) -> float:
+    """Flag threshold of a mean per-bin chi2 over ``bins`` independent bins: the value a right
+    model exceeds with probability ``CHI2_TAIL`` (chi2 with ``bins`` degrees of freedom / bins;
+    1.99 for 10 bins, 1.70 for 20)."""
+    return float(chi2_distribution.isf(CHI2_TAIL, bins) / bins)
+
+
 PLOTS = {
     "validation_history.png": "validation metrics over the training steps",
     "_feature_calibration.png": "hits vs Σp in bins of each input column",
@@ -190,7 +202,7 @@ def _ci_excludes_zero(ci) -> bool:
     return ci is not None and (ci[0] > 0 or ci[1] < 0)
 
 
-def row_checks(row: dict) -> list[Check]:
+def row_checks(row: dict, *, feature_bins: int = 10) -> list[Check]:
     """Automatic checks of one held-out evaluation (thresholds: docs/run-summary.md)."""
     label, out = _label(row), []
 
@@ -200,8 +212,9 @@ def row_checks(row: dict) -> list[Check]:
     if (z := row.get("calibration_z")) is not None:
         add("level", "calibration_z", _fmt(z), "|z| < 3", abs(z) < 3)
     if (c := row.get("calibration_chi2_per_bin")) is not None:
-        add("binned", "calibration_chi2_per_bin", _fmt(c), f"≈ 1, flag > {CHI2_FLAG:g}",
-            c <= CHI2_FLAG)  # fmt: skip
+        limit = chi2_flag(CALIBRATION_BINS)
+        add("binned", "calibration_chi2_per_bin", _fmt(c),
+            f"≈ 1, flag > {limit:.2f} ({CALIBRATION_BINS} bins)", c <= limit)  # fmt: skip
     points = row.get("design_points")
     if (m := row.get("design_point_z_mean")) is not None and points:
         limit = 3 / math.sqrt(points)
@@ -229,8 +242,9 @@ def row_checks(row: dict) -> list[Check]:
     for column, values in (row.get("feature_calibration") or {}).items():
         chi2, z = values.get("chi2_per_bin"), values.get("max_abs_z")
         if chi2 is not None:
-            add("feature", f"{column} chi2_per_bin", _fmt(chi2), f"flag > {CHI2_FLAG:g}",
-                chi2 <= CHI2_FLAG)  # fmt: skip
+            limit = chi2_flag(feature_bins)
+            add("feature", f"{column} chi2_per_bin", _fmt(chi2),
+                f"flag > {limit:.2f} ({feature_bins} bins)", chi2 <= limit)  # fmt: skip
         if z is not None:
             add("feature", f"{column} max_abs_z", _fmt(z), "< 3", z < 3)
     residual = row.get("residual_test") or {}
@@ -475,6 +489,13 @@ def fill(template: str, values: dict[str, str]) -> str:
     return PLACEHOLDER.sub(lambda m: values[m.group(1)], template)
 
 
+def _feature_bins(run: Path) -> int:
+    """Bins of the run's feature calibration (RESUM_FLEX default 10)."""
+    path = run / "experiment.json"
+    config = json.loads(path.read_text()).get("resolved_config") or {} if path.is_file() else {}
+    return int((config.get("feature_calibration") or {}).get("bins", 10))
+
+
 def _best(rows: list[dict]) -> list[dict]:
     """The selected checkpoint's rows: the summary shows only those (length)."""
     return [r for r in rows if r.get("checkpoint") == "best"]
@@ -485,8 +506,9 @@ def render(run: Path, template: Path = TEMPLATE) -> str:
     all_rows = load_rows(run)
     rows = _best(all_rows)
     score_lines, score_rows = _score_sections(run)
-    checks = [c for r in rows if _held_out(r) for c in row_checks(r)]
-    checks += [c for r in score_rows for c in row_checks(r)]
+    bins = _feature_bins(run)
+    checks = [c for r in rows if _held_out(r) for c in row_checks(r, feature_bins=bins)]
+    checks += [c for r in score_rows for c in row_checks(r, feature_bins=bins)]
     code = code_block()
     result = {True: "ok", False: "**flag**", None: "shown"}
     check_tables = {}

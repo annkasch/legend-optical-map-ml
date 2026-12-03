@@ -4,7 +4,14 @@ import json
 
 import pytest
 
-from legend_optical_map_ml.run_summary import fill, load_rows, render, row_checks, write_summary
+from legend_optical_map_ml.run_summary import (
+    chi2_flag,
+    fill,
+    load_rows,
+    render,
+    row_checks,
+    write_summary,
+)
 
 
 def _validation(checkpoint, **changes):
@@ -137,6 +144,21 @@ def test_checks_flag_what_the_documented_thresholds_reject(tmp_path):
     groups = {c.name: c.group for c in checks}
     assert groups["calibration_z"] == "level" and groups["phi_0 max_abs_z"] == "feature"
     assert groups["gain 95 % CI"] == "residual" and groups["predictive coverage 1σ"] == "coverage"
+
+
+def test_chi2_threshold_follows_the_number_of_bins(tmp_path):
+    assert chi2_flag(10) == pytest.approx(1.99, abs=0.01)  # sum of 10 z² > 19.9: 3 %
+    assert chi2_flag(20) < chi2_flag(10)  # more bins average more noise away
+    row = _validation("best", feature_calibration={"phi_0": {"chi2_per_bin": 1.8}})
+    assert _check(row_checks(row, feature_bins=10), "phi_0 chi2_per_bin").ok
+    assert _check(row_checks(row, feature_bins=20), "phi_0 chi2_per_bin").ok is False
+    run = _run(tmp_path)  # the run's own feature_calibration.bins sets the threshold
+    experiment = json.loads((run / "experiment.json").read_text())
+    experiment["resolved_config"]["feature_calibration"] = {"bins": 20}
+    (run / "experiment.json").write_text(json.dumps(experiment))
+    text = render(run)
+    assert f"flag > {chi2_flag(20):.2f} (20 bins)" in text
+    assert f"flag > {chi2_flag(10):.2f} (10 bins)" in text  # overall check: 10 bins
 
 
 def test_summary_fills_the_template_with_every_result(tmp_path):
