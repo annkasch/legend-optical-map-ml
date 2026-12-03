@@ -272,33 +272,30 @@ def write_cache(cache, rows, geometry_path, name: str = "los", *, workers: int =
 
     One float32 array per shard (NaN for events not computed); rows already computed with the
     same geometry are kept, a different geometry is an error. Returns the rows computed.
+    Arrays are filled in memory and replaced whole (no writable memory maps: not supported on
+    every file system, e.g. NERSC CFS).
     """
     geometry_path = Path(geometry_path).resolve()
     geometry = load_geometry(str(geometry_path))
     index = cache.index
     rows = np.unique(np.asarray(rows, dtype=np.int64))
-    todo = []
-    for shard in np.unique(index["shard"][rows]):
-        npy, meta_path = cache_paths(cache, int(shard), name)
-        n = len(cache.shard(int(shard), "events"))
+    arrays, todo = {}, []
+    for shard in map(int, np.unique(index["shard"][rows])):
+        npy, meta_path = cache_paths(cache, shard, name)
         if meta_path.is_file():
             meta = json.loads(meta_path.read_text())
             if meta["geometry_sha256"] != geometry.sha256:
                 raise ValueError(f"{npy} holds columns of another geometry ({meta['geometry']})")
             values = np.load(npy, mmap_mode="r")
         else:
-            npy.parent.mkdir(parents=True, exist_ok=True)
-            values = np.lib.format.open_memmap(npy, "w+", np.float32, (n, len(COLUMNS)))
-            values[:] = np.nan
-            values.flush()
-            meta_path.write_text(json.dumps(dict(
-                name=name, columns=list(COLUMNS), units=list(UNITS), n_events=n,
-                shard=cache.shards[int(shard)], geometry=str(geometry_path),
-                geometry_sha256=geometry.sha256, max_distance_m=MAX_DISTANCE, code=code_block(),
-            ), indent=1))
+            values = None
         for r in rows[index["shard"][rows] == shard]:
-            if index["n_events"][r] and np.isnan(values[index["first"][r], 0]):
+            if index["n_events"][r] and (values is None or np.isnan(values[index["first"][r], 0])):
                 todo.append(int(r))
+                if shard not in arrays:
+                    n = len(cache.shard(shard, "events"))
+                    arrays[shard] = (np.array(values) if values is not None else
+                                     np.full((n, len(COLUMNS)), np.nan, dtype=np.float32))
         del values
     groups, group, events = [], [], 0
     for r in todo:  # tasks of about TASK_PHOTONS events, whole files
@@ -309,19 +306,28 @@ def write_cache(cache, rows, geometry_path, name: str = "los", *, workers: int =
             group, events = [], 0
     groups += [group] if group else []
     tasks = [(str(cache.directory), g, str(geometry_path)) for g in groups]
-    opened = {}
-    with ProcessPoolExecutor(max(1, workers), mp_context=get_context("spawn")) as pool:
-        for done, values in (pool.map(_cache_task, tasks) if workers > 1
-                             else map(_cache_task, tasks)):
-            offset = 0
-            for r in done:
-                shard, first, n = (int(index[k][r]) for k in ("shard", "first", "n_events"))
-                if shard not in opened:
-                    opened[shard] = np.load(cache_paths(cache, shard, name)[0], mmap_mode="r+")
-                opened[shard][first : first + n] = values[offset : offset + n]
-                offset += n
-    for values in opened.values():
-        values.flush()
+    if workers > 1:
+        with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
+            results = list(pool.map(_cache_task, tasks))
+    else:
+        results = list(map(_cache_task, tasks))
+    for done, values in results:
+        offset = 0
+        for r in done:
+            shard, first, n = (int(index[k][r]) for k in ("shard", "first", "n_events"))
+            arrays[shard][first : first + n] = values[offset : offset + n]
+            offset += n
+    for shard, values in arrays.items():
+        npy, meta_path = cache_paths(cache, shard, name)
+        npy.parent.mkdir(parents=True, exist_ok=True)
+        temporary = npy.with_name(npy.name + ".tmp.npy")
+        np.save(temporary, values)
+        temporary.replace(npy)
+        meta_path.write_text(json.dumps(dict(
+            name=name, columns=list(COLUMNS), units=list(UNITS), n_events=len(values),
+            shard=cache.shards[shard], geometry=str(geometry_path),
+            geometry_sha256=geometry.sha256, max_distance_m=MAX_DISTANCE, code=code_block(),
+        ), indent=1))
     return len(todo)
 
 
