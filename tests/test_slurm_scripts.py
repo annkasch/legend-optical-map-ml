@@ -9,7 +9,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/slurm/train_surrogate.sbatch"
 
 
-def _run(tmp_path, *args):
+def _run(tmp_path, *args, python="/bin/true"):
     stub = tmp_path / "bin"
     stub.mkdir(exist_ok=True)
     srun = stub / "srun"
@@ -21,7 +21,7 @@ def _run(tmp_path, *args):
         "PATH": f"{stub}:{os.environ['PATH']}",
         "SLURM_SUBMIT_DIR": str(SCRIPT.parents[2]),
         "SLURM_JOB_ID": "0",
-        "RESUM_PYTHON": "/bin/true",
+        "RESUM_PYTHON": python,
         "SRUN_ARGS": str(record),
     }
     result = subprocess.run(
@@ -42,6 +42,47 @@ def test_stage_arguments_reach_the_cli(tmp_path, args, stage):
     result, forwarded = _run(tmp_path, *args)
     assert result.returncode == 0, result.stderr
     assert forwarded == ["--cpu-bind=none", "/bin/true", "-u", "-m", "core.surrogates", *stage]
+
+
+def _run_with_summary(tmp_path, *args, summary_fails=False):
+    """Fake interpreter records each call; returns (result, summary call or None)."""
+    calls = tmp_path / "calls.txt"
+    python = tmp_path / "fake_python"
+    status = 1 if summary_fails else 0
+    python.write_text(
+        f'#!/bin/bash\necho "$*" >> "{calls}"\n'
+        f'[[ "$2" == legend_optical_map_ml.run_summary ]] && exit {status}\nexit 0\n'
+    )
+    python.chmod(0o755)
+    result, _ = _run(tmp_path, *args, python=str(python))
+    lines = calls.read_text().splitlines() if calls.exists() else []
+    summary = [line for line in lines if "legend_optical_map_ml.run_summary" in line]
+    return result, summary[0] if summary else None
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [
+        (["c.yaml"], "--config c.yaml --stage train "),
+        (["c.yaml", "train", "--run-seed", "2"], "--config c.yaml --stage train --run-seed 2"),
+        (["c.yaml", "score", "--run-seed=3"], "--config c.yaml --stage score --run-seed 3"),
+        (["c.yaml", "mfgp"], None),
+        (["c.yaml", "residual"], None),
+    ],
+)
+def test_summary_follows_train_and_score_only(tmp_path, args, expected):
+    result, summary = _run_with_summary(tmp_path, *args)
+    assert result.returncode == 0, result.stderr
+    if expected is None:
+        assert summary is None
+    else:
+        assert summary == f"-m legend_optical_map_ml.run_summary {expected}".rstrip()
+
+
+def test_failing_summary_keeps_the_job_successful(tmp_path):
+    result, summary = _run_with_summary(tmp_path, "c.yaml", "score", summary_fails=True)
+    assert result.returncode == 0 and summary is not None
+    assert "run summary not written" in result.stderr
 
 
 def test_unknown_stage_is_refused(tmp_path):

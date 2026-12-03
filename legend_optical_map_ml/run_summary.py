@@ -556,13 +556,50 @@ def write_summary(run) -> Path:
     return path
 
 
+def run_directory(config: Path, stage: str, run_seed: int | None = None) -> Path:
+    """The run folder a ``train`` or ``score`` config (with ``--run-seed``) works on, resolved
+    with RESUM_FLEX's own loaders: ``output_directory`` of a training run, ``run`` of a score."""
+    from schemas.surrogates import (
+        load_score_config,
+        load_surrogate_config,
+        score_with_run_seed,
+        with_run_seed,
+    )
+
+    if stage == "train":
+        loaded = load_surrogate_config(config)
+        if run_seed is not None:
+            loaded = with_run_seed(loaded, run_seed)
+        return Path(loaded.output_directory)
+    if stage == "score":
+        loaded = load_score_config(config)
+        if run_seed is not None:
+            loaded = score_with_run_seed(loaded, run_seed)
+        return Path(loaded.run)
+    raise ValueError(f"no run summary after the {stage!r} stage (train or score only)")
+
+
 def main(argv=None):
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("run", help="finished run directory (event model or stream)")
+    parser.add_argument("run", nargs="?", help="finished run directory (event model or stream)")
+    parser.add_argument("--config", help="instead of RUN: the train or score config of the job")
+    parser.add_argument("--stage", choices=["train", "score"], help="with --config")
+    parser.add_argument("--run-seed", type=int, help="with --config, as given to the stage")
     args = parser.parse_args(argv)
-    print(write_summary(args.run), flush=True)
+    if (args.run is None) == (args.config is None) or (args.config and not args.stage):
+        parser.error("give RUN, or --config with --stage")
+    if args.run is not None:
+        print(write_summary(args.run), flush=True)
+        return
+    run = run_directory(Path(args.config), args.stage, args.run_seed)
+    try:
+        load_rows(run)
+    except ValueError as error:  # e.g. a scored MFGP run: nothing to summarize
+        print(f"no run summary: {error}", flush=True)
+        return
+    print(write_summary(run), flush=True)
 
 
 if __name__ == "__main__":

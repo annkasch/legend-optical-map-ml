@@ -8,9 +8,20 @@ comparison with other runs or models (that is the benchmark's job, `benchmark.md
 ```
 
 Reads the run, never changes its results, and writes `RUN/summary.md`. Login node; seconds.
-Run it after training and again after every `score` stage of the run, so the score sections
-are in: the summary holds no hand-written text and is replaced on every call. The template
-explains every metric and test; the script fills in the numbers.
+The summary holds no hand-written text and is replaced on every call. The template explains
+every metric and test; the script fills in the numbers.
+
+`scripts/slurm/train_surrogate.sbatch` writes it after every successful `train` and `score`
+stage, so the score sections follow each scoring. It finds the run from the job's config and
+`--run-seed`, as the stage does:
+
+```bash
+.venv/bin/python -m legend_optical_map_ml.run_summary --config CONFIG.yaml --stage train|score [--run-seed N]
+```
+
+A GP run behind a score config is skipped with a message; a failing summary is reported in
+the job log without failing the job. Run it by hand only after stages run outside that script
+(direct CLI calls, the stream training in `train_photon_field.sbatch`, until its score job).
 
 ## What it reads
 

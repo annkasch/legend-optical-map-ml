@@ -1,17 +1,23 @@
 """Run summary: every result of a synthetic run reaches summary.md, checks flag the right ones."""
 
 import json
+from pathlib import Path
 
 import pytest
 
+from legend_optical_map_ml import run_summary
 from legend_optical_map_ml.run_summary import (
     chi2_flag,
     fill,
     load_rows,
     render,
     row_checks,
+    run_directory,
     write_summary,
 )
+
+BOX = "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
+CONFIGS = Path(__file__).resolve().parents[1] / "configs" / BOX
 
 
 def _validation(checkpoint, **changes):
@@ -225,3 +231,30 @@ def test_gp_runs_are_refused(tmp_path):
     (tmp_path / "metrics.json").write_text(json.dumps([dict(evaluation=0, partition="x")]))
     with pytest.raises(ValueError, match="GP runs are not covered"):
         load_rows(tmp_path)
+
+
+def test_config_and_stage_give_the_run_folder():
+    train = CONFIGS / "mlp_bll.theta_absolute.lr3e-3.yaml"
+    score = CONFIGS / "score.mlp_bll.theta_absolute.lr3e-3.yaml"
+    run = run_directory(train, "train")
+    assert run.parts[-3:] == ("mlp_bll_theta_absolute_lr3e-3", "v2", "seed0")
+    assert run_directory(train, "train", 1) == run.parent / "seed1"
+    assert run_directory(score, "score") == run
+    assert run_directory(score, "score", 2) == run.parent / "seed2"
+    with pytest.raises(ValueError, match="train or score only"):
+        run_directory(train, "mfgp")
+
+
+def test_job_mode_writes_the_summary_and_skips_gp_runs(tmp_path, monkeypatch, capsys):
+    run = _run(tmp_path)
+    monkeypatch.setattr(run_summary, "run_directory", lambda config, stage, seed: run)
+    run_summary.main(["--config", "c.yaml", "--stage", "score"])
+    assert (run / "summary.md").exists()
+    gp = tmp_path / "gp"
+    gp.mkdir()
+    (gp / "metrics.json").write_text(json.dumps([dict(evaluation=0, partition="x")]))
+    monkeypatch.setattr(run_summary, "run_directory", lambda config, stage, seed: gp)
+    run_summary.main(["--config", "c.yaml", "--stage", "score"])  # no error, no file
+    assert "no run summary" in capsys.readouterr().out and not (gp / "summary.md").exists()
+    with pytest.raises(SystemExit):
+        run_summary.main(["--config", "c.yaml"])  # --stage missing
