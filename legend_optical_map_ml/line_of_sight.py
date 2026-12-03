@@ -28,13 +28,24 @@ n_photons, geometry path and sha256, code provenance), read by ``photon_loader``
 
     python -m legend_optical_map_ml.line_of_sight store STORE --geometry GEOMETRY.json \
         --name los --workers 32
+
+Voxel views: ``write_cache`` computes the columns of the events of event-cache files into
+``<event_cache>/line_of_sight/<name>/<shard>.npy`` (float32 [events of the shard, 9], NaN for
+files not computed) with ``<shard>.json``; a view with ``phi.line_of_sight`` reads them
+(``cached_columns``). Photons that are no cached file (donor photons moved to another voxel)
+are traced directly (``parallel_columns``).
+
+    python -m legend_optical_map_ml.line_of_sight cache VIEW_DIR... --geometry GEOMETRY.json \
+        --name los --workers 32
 """
 
 import argparse
 import hashlib
 import json
+import os
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -82,6 +93,16 @@ class Geometry:
         self.hi = np.array([s["hi"] for s in boxes], dtype=float).reshape(-1, 3)
         self.r_wall = (float(min((t["hi"][0] - t["lo"][0]) / 2 for t in tube)) if tube
                        else float(g.get("r_wall", 1000.0)))
+        # Region the file covers (extract_geometry.py): x-y radius about centre, z range (mm).
+        self.region = ((np.asarray(g["center"], dtype=float), float(g["radius"]),
+                        tuple(g["z_range"])) if "center" in g else None)
+
+    def outside(self, p) -> np.ndarray:
+        """Vertices p [M, 3] (mm) outside the region the geometry file covers."""
+        if self.region is None:
+            return np.zeros(len(p), dtype=bool)
+        center, radius, (z0, z1) = self.region
+        return (np.hypot(*(p[:, :2] - center).T) > radius) | (p[:, 2] < z0) | (p[:, 2] > z1)
 
     # -- ray tests (p [M, 3] mm, u [M, 3] unit vectors) ------------------------------------------
 
@@ -188,6 +209,8 @@ def columns(positions, momenta, geometry: Geometry | str | Path) -> np.ndarray:
     norm = np.linalg.norm(m, axis=1, keepdims=True)
     if np.any(norm == 0):
         raise ValueError("zero momentum has no direction")
+    if geometry.outside(p).any():
+        raise ValueError(f"vertices outside the region of {geometry.path}")
     u = m / norm
     tr = geometry.trace(p, u)
     axis, rho = geometry.nearest_axis(p)
@@ -203,6 +226,129 @@ def columns(positions, momenta, geometry: Geometry | str | Path) -> np.ndarray:
 
 
 # -- photon store sidecars ---------------------------------------------------------------------
+
+
+def _chunk(args):
+    positions, momenta, geometry_path = args
+    return columns(positions, momenta, geometry_path)
+
+
+def parallel_columns(positions, momenta, geometry_path, workers: int | None = None):
+    """``columns`` in ``workers`` spawned processes (default: all CPUs of this process)."""
+    workers = workers or len(os.sched_getaffinity(0))
+    n = len(positions)
+    if workers <= 1 or n <= TASK_PHOTONS:
+        return columns(positions, momenta, geometry_path)
+    path = str(Path(geometry_path).resolve())
+    step = max(CHUNK, -(-n // (4 * workers)))
+    tasks = [(positions[a : a + step], momenta[a : a + step], path) for a in range(0, n, step)]
+    with ProcessPoolExecutor(min(workers, len(tasks)), mp_context=get_context("spawn")) as pool:
+        return np.concatenate(list(pool.map(_chunk, tasks)))
+
+
+# -- event-cache columns (voxel views) -----------------------------------------------------------
+
+
+def cache_paths(cache, shard: int, name: str) -> tuple[Path, Path]:
+    """Columns [n_events of the shard, 9] and metadata of event-cache shard ``shard``."""
+    folder = Path(cache.directory) / "line_of_sight" / name
+    return folder / f"{cache.shards[shard]}.npy", folder / f"{cache.shards[shard]}.json"
+
+
+def _cache_task(args):
+    directory, rows, geometry_path = args
+    from legend_optical_map_ml.event_cache import EventCache
+
+    cache = EventCache(directory)
+    events = np.concatenate([cache.events(r) for r in rows])
+    try:
+        return rows, columns(events[:, :3], events[:, 3:6], geometry_path)
+    except ValueError as exc:
+        raise ValueError(f"{cache.path(rows[0])} or a following file: {exc}") from exc
+
+
+def write_cache(cache, rows, geometry_path, name: str = "los", *, workers: int = 1) -> int:
+    """Columns of the events of event-cache ``rows`` into ``<cache>/line_of_sight/<name>/``.
+
+    One float32 array per shard (NaN for events not computed); rows already computed with the
+    same geometry are kept, a different geometry is an error. Returns the rows computed.
+    """
+    geometry_path = Path(geometry_path).resolve()
+    geometry = load_geometry(str(geometry_path))
+    index = cache.index
+    rows = np.unique(np.asarray(rows, dtype=np.int64))
+    todo = []
+    for shard in np.unique(index["shard"][rows]):
+        npy, meta_path = cache_paths(cache, int(shard), name)
+        n = len(cache.shard(int(shard), "events"))
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text())
+            if meta["geometry_sha256"] != geometry.sha256:
+                raise ValueError(f"{npy} holds columns of another geometry ({meta['geometry']})")
+            values = np.load(npy, mmap_mode="r")
+        else:
+            npy.parent.mkdir(parents=True, exist_ok=True)
+            values = np.lib.format.open_memmap(npy, "w+", np.float32, (n, len(COLUMNS)))
+            values[:] = np.nan
+            values.flush()
+            meta_path.write_text(json.dumps(dict(
+                name=name, columns=list(COLUMNS), units=list(UNITS), n_events=n,
+                shard=cache.shards[int(shard)], geometry=str(geometry_path),
+                geometry_sha256=geometry.sha256, max_distance_m=MAX_DISTANCE, code=code_block(),
+            ), indent=1))
+        for r in rows[index["shard"][rows] == shard]:
+            if index["n_events"][r] and np.isnan(values[index["first"][r], 0]):
+                todo.append(int(r))
+        del values
+    groups, group, events = [], [], 0
+    for r in todo:  # tasks of about TASK_PHOTONS events, whole files
+        group.append(r)
+        events += int(index["n_events"][r])
+        if events >= TASK_PHOTONS:
+            groups.append(group)
+            group, events = [], 0
+    groups += [group] if group else []
+    tasks = [(str(cache.directory), g, str(geometry_path)) for g in groups]
+    opened = {}
+    with ProcessPoolExecutor(max(1, workers), mp_context=get_context("spawn")) as pool:
+        for done, values in (pool.map(_cache_task, tasks) if workers > 1
+                             else map(_cache_task, tasks)):
+            offset = 0
+            for r in done:
+                shard, first, n = (int(index[k][r]) for k in ("shard", "first", "n_events"))
+                if shard not in opened:
+                    opened[shard] = np.load(cache_paths(cache, shard, name)[0], mmap_mode="r+")
+                opened[shard][first : first + n] = values[offset : offset + n]
+                offset += n
+    for values in opened.values():
+        values.flush()
+    return len(todo)
+
+
+def cached_columns(cache, rows, name: str, geometry_path) -> np.ndarray:
+    """Columns float32 [E, 9] of the events of event-cache ``rows``, concatenated in order.
+
+    Missing columns or columns of another geometry are errors.
+    """
+    sha = load_geometry(str(Path(geometry_path).resolve())).sha256
+    index, parts, checked = cache.index, [], {}
+    for r in rows:
+        shard, first, n = (int(index[k][r]) for k in ("shard", "first", "n_events"))
+        if shard not in checked:
+            npy, meta_path = cache_paths(cache, shard, name)
+            if not meta_path.is_file():
+                raise FileNotFoundError(
+                    f"No '{name}' line-of-sight columns for {cache.path(r)} in {npy.parent} "
+                    "(python -m legend_optical_map_ml.line_of_sight cache ...)")
+            if json.loads(meta_path.read_text())["geometry_sha256"] != sha:
+                raise ValueError(f"{npy} holds columns of another geometry than {geometry_path}")
+            checked[shard] = np.load(npy, mmap_mode="r")
+        values = checked[shard][first : first + n]
+        if n and np.isnan(values[:, 0]).any():
+            raise ValueError(f"No '{name}' line-of-sight columns for {cache.path(r)} "
+                             "(python -m legend_optical_map_ml.line_of_sight cache ...)")
+        parts.append(values)
+    return np.concatenate(parts) if parts else np.empty((0, len(COLUMNS)), np.float32)
 
 
 def sidecar_paths(store: Path, shard: dict, name: str) -> tuple[Path, Path]:
@@ -275,8 +421,23 @@ def main(argv=None):
     s.add_argument("--name", default="los")
     s.add_argument("--splits", nargs="+", default=["train", "validation", "test"])
     s.add_argument("--workers", type=int, default=1)
+    c = sub.add_parser("cache", help="write columns for the event-cache files of prepared views")
+    c.add_argument("views", nargs="+", help="prepared view directories (view.json)")
+    c.add_argument("--geometry", required=True)
+    c.add_argument("--name", default="los")
+    c.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
-    write_store(args.store, args.geometry, args.name, splits=args.splits, workers=args.workers)
+    if args.command == "store":
+        write_store(args.store, args.geometry, args.name, splits=args.splits,
+                    workers=args.workers)
+        return
+    from legend_optical_map_ml.view import OpticalView
+
+    for directory in args.views:
+        view = OpticalView(directory)
+        rows = view.cache.locate(view.paths(view.rows), view.rows["sha256"])
+        n = write_cache(view.cache, rows, args.geometry, args.name, workers=args.workers)
+        print(f"{directory}: {len(rows)} files, {n} computed now")
 
 
 if __name__ == "__main__":

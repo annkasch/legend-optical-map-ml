@@ -218,6 +218,35 @@ def test_raw_lf_mfgp_pair_differs_only_in_noise_and_uses_the_mlp_bll_training_da
     assert [(e.partition, e.fidelity) for e in learned.evaluation] == [("rate_validation", "hf")]
 
 
+def test_line_of_sight_view_and_its_mlp_bll_twin():
+    """View theta_absolute_los = theta_absolute + line of sight; mlp_bll.theta_absolute_los.lr3e-3
+    = mlp_bll.theta_absolute.lr3e-3 on that view (D5); its score config as the twin's."""
+    from schemas.surrogates import load_score_config, load_surrogate_config
+
+    from legend_optical_map_ml.config import load_optical_config
+    from legend_optical_map_ml.features import feature_info
+    from legend_optical_map_ml.line_of_sight import COLUMNS
+
+    folder = CONFIGS / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
+    views = load_optical_config(folder / "data.yaml").view_configs()
+    los, plain = views["theta_absolute_los"], views["theta_absolute"]
+    assert los.phi.line_of_sight.name == "los" and los.phi.line_of_sight.geometry.is_file()
+    assert los.phi.model_copy(update={"line_of_sight": None}) == plain.phi
+    assert feature_info(los)["phi"]["names"] == ["x", "y", "z", "px", "py", "pz", *COLUMNS]
+    chosen = load_surrogate_config(folder / "mlp_bll.theta_absolute.lr3e-3.yaml")
+    twin = load_surrogate_config(folder / "mlp_bll.theta_absolute_los.lr3e-3.yaml")
+    a, b = twin.model_dump(mode="json"), chosen.model_dump(mode="json")
+    assert {k for k in a if a[k] != b[k]} == {"data_directory", "output_directory"}
+    assert twin.data_directory == los.output_directory
+    assert twin.output_directory.parts[-3:] == ("mlp_bll_theta_absolute_los_lr3e-3", "v1", "seed0")
+    score = load_score_config(folder / "score.mlp_bll.theta_absolute_los.lr3e-3.yaml")
+    base = load_score_config(folder / "score.mlp_bll.theta_absolute.lr3e-3.yaml")
+    assert score.run == twin.output_directory
+    assert score.output_directory == twin.output_directory / "score_rate_validation_hf"
+    a, b = score.model_dump(mode="json"), base.model_dump(mode="json")
+    assert {k for k in a if a[k] != b[k]} == {"run", "output_directory"}
+
+
 def test_resum_lf1_support_network_and_its_mfgp_pair():
     """mlp_bll.lf1.theta_absolute.lr3e-3.yaml + mfgp.mlp_bll_lf1.log(.hetnoise).yaml (RESuM S1)."""
     from schemas.surrogates import load_mfgp_config, load_score_config, load_surrogate_config

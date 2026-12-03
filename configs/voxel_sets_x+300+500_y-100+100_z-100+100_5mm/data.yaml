@@ -67,3 +67,17 @@ views:
         coordinates: cartesian
       momentum:
         representation: components
+  theta_absolute_los:   # theta_absolute + 9 line-of-sight columns (docs/line-of-sight.md; D5,
+    # 2026-12-03): MLP + BLL mlp_bll.theta_absolute_los.lr3e-3.yaml and the scoring of the stream
+    # field with line of sight (photon_x+300+500_y-100+100_z-100+100/
+    # score.field_raw_mom.cos_lr3e-3_p40_b16384_los.yaml); same geometry file as the store
+    # sidecars. Needs the event-cache columns first (scripts/slurm/line_of_sight.sbatch cache).
+    phi:
+      vertex:
+        representation: absolute
+        coordinates: cartesian
+      momentum:
+        representation: components
+      line_of_sight:
+        name: los
+        geometry: ../../outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_box.json

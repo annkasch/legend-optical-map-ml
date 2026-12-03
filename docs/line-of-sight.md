@@ -54,5 +54,30 @@ shard; Slurm: `scripts/slurm/line_of_sight.sbatch`. The loader reads them with
 field then has `dim_phi: 15` and takes the 9 columns unencoded (RESUM_FLEX field: "all other
 phi columns enter unencoded").
 
-Voxel views do not build these columns, so a stream run with them has no voxel evaluation;
-it is selected on the store's validation photons and scored on the repeated-photon set.
+A stream run with them has no voxel evaluation during training (selected on the store's
+validation photons); it is scored on a voxel view with the same columns (below) and on the
+repeated-photon set.
+
+## Voxel views
+
+A data view with `phi.line_of_sight: {name: los, geometry: GEOMETRY.json}` (absolute vertex;
+`docs/data-config.md`) appends the 9 columns after vertex and momentum, in the order of the
+store loader. They are computed once per cached file:
+
+```bash
+python -m legend_optical_map_ml.line_of_sight cache VIEW_DIR... --geometry GEOMETRY.json --name los --workers 32
+```
+
+takes the files of prepared views (e.g. the same view without line of sight) and writes
+`<event_cache>/line_of_sight/<name>/<shard>.npy` (float32 [events of the shard, 9], NaN for
+files not computed) with `<shard>.json` (columns, geometry path and sha256, code provenance);
+files already computed are kept, another geometry is an error. Slurm:
+`line_of_sight.sbatch cache VIEW_DIR GEOMETRY.json`. Preparing or loading the view reads
+them; a file without columns is an error. Vertices outside the region of the geometry file
+(`center`, `radius`, `z_range`) are an error.
+
+Moved donor photons (score `donors`, `transfer_events`) get new absolute positions, so their
+columns are traced again there, on all CPUs of the job (about 1200 photons per second per
+core; 5M photons ≈ 2 min on 32 cores).
+
+Box: view `theta_absolute_los` of `voxel_sets_x+300+500_y-100+100_z-100+100_5mm`.

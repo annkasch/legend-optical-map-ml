@@ -17,5 +17,9 @@ python -m legend_optical_map_ml.event_cache update DATA.yaml [--workers N]   # l
 python -m legend_optical_map_ml.event_cache compact CACHE_DIR                # merge shards, drop invalid rows
 ```
 
+Line-of-sight columns of cached files (views with `phi.line_of_sight`) live in
+`line_of_sight/<name>/<shard>.npy` next to the shards (`docs/line-of-sight.md`); a changed
+file's new row, or `compact` (new shard names), needs them computed again.
+
 One writer at a time: updates take a `.lock` directory. After a crashed writer, remove the
 lock by hand.

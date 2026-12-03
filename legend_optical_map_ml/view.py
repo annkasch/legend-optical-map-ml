@@ -21,6 +21,7 @@ from schemas.data_models import InputMode, StandardBatch
 from legend_optical_map_ml.config import OpticalDataConfig
 from legend_optical_map_ml.event_cache import NAME_BYTES, EventCache
 from legend_optical_map_ml.features import AffineTransform, phi_features, theta_features
+from legend_optical_map_ml.line_of_sight import cached_columns
 
 VERSION = 2
 FIDELITIES = ("lf", "hf")
@@ -203,8 +204,14 @@ def phi_chunks(cache: EventCache, rows, centers, config: OpticalDataConfig):
         stop = start + max(1, int(np.searchsorted(np.cumsum(counts[start:]), CHUNK_EVENTS)))
         events = np.concatenate([cache.events(r) for r in rows[start:stop]])  # [E, 6]
         repeated = np.repeat(centers[start:stop], counts[start:stop], axis=0)  # [E, 3]
+        los = config.phi.line_of_sight
+        cached = None if los is None else cached_columns(
+            cache, rows[start:stop], los.name, los.geometry
+        )
         try:
-            values = phi_features(events[:, :3], events[:, 3:], repeated, config)[0]
+            values = phi_features(
+                events[:, :3], events[:, 3:], repeated, config, line_of_sight=cached
+            )[0]
         except ValueError as exc:
             raise ValueError(f"{cache.path(rows[start])} or a following file: {exc}") from exc
         yield start, stop, values

@@ -136,16 +136,21 @@ def theta_features(centers, config: OpticalDataConfig):
     return centers.copy(), ["x", "y", "z"], ["m"] * 3
 
 
-def phi_features(positions, momenta, centers, config: OpticalDataConfig):
+def phi_features(positions, momenta, centers, config: OpticalDataConfig, *, line_of_sight=None,
+                 workers=1):
     """Event features of a view -> ([E, D_phi] or None, names, units).
 
     positions, momenta: [E, 3] vertex (m) and momentum (MeV); centers: [E, 3] center of
-    each event's voxel. Computed in float64 whatever the input precision.
+    each event's voxel. Computed in float64 whatever the input precision. With
+    ``phi.line_of_sight`` the 9 line-of-sight columns come last: ``line_of_sight`` [E, 9]
+    (cached columns of these events) or, if None, traced in ``workers`` processes.
     """
-    return event_features(positions, momenta, centers, config.phi, config.theta.cylindrical)
+    return event_features(positions, momenta, centers, config.phi, config.theta.cylindrical,
+                          line_of_sight=line_of_sight, workers=workers)
 
 
-def event_features(positions, momenta, centers, phi: PhiConfig, angles: CylindricalConfig):
+def event_features(positions, momenta, centers, phi: PhiConfig, angles: CylindricalConfig, *,
+                   line_of_sight=None, workers=1):
     """``phi_features`` from the phi and angle settings (data views and stream transform)."""
     parts, pn, pu = [], [], []
     vertex = phi.vertex
@@ -182,6 +187,19 @@ def event_features(positions, momenta, centers, phi: PhiConfig, angles: Cylindri
         parts.append(m)
         pn.extend(names)
         pu.extend(units)
+    if phi.line_of_sight is not None:
+        from legend_optical_map_ml import line_of_sight as los
+
+        if line_of_sight is None:
+            positions = np.asarray(positions, dtype=float)
+            line_of_sight = (los.parallel_columns(positions, momenta, phi.line_of_sight.geometry,
+                                                  workers) if len(positions)
+                             else np.zeros((0, len(los.COLUMNS))))
+        if len(line_of_sight) != len(parts[0]):
+            raise ValueError("line-of-sight columns do not match the events")
+        parts.append(np.asarray(line_of_sight, dtype=float))
+        pn.extend(los.COLUMNS)
+        pu.extend(los.UNITS)
     return (np.concatenate(parts, axis=1) if parts else None), pn, pu
 
 

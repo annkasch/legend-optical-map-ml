@@ -20,7 +20,7 @@ Start of a task: load only what the task needs, using the table below. It lists 
 | Where a config, data view or run goes; code provenance | `docs/outputs.md` | `configs/<dataset>/`, `provenance.py` |
 | Training or GP run config | `docs/run-config.md`, then RESUM_FLEX `docs/configs.md` | `configs/` |
 | Homogeneous campaign, neural field | `docs/photon-store.md` | `photon_store.py`, `photon_loader.py` |
-| Line-of-sight inputs (geometry file, store sidecar columns) | `docs/line-of-sight.md` | `line_of_sight.py`, `scripts/extract_geometry.py` |
+| Line-of-sight inputs (geometry file, store sidecars, voxel-view columns) | `docs/line-of-sight.md` | `line_of_sight.py`, `scripts/extract_geometry.py` |
 | Per-photon truth (repeated photons) | `docs/datasets.md` | `repeat_photons.py` |
 | Compare models, which data a model trains on | `docs/benchmark.md` | `benchmark.py`, `configs/<dataset>/benchmark.yaml` |
 | Summary of one finished run (all its results) | `docs/run-summary.md` | `run_summary.py` |
@@ -51,6 +51,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 .venv/bin/python -m legend_optical_map_ml.benchmark configs/<dataset>/benchmark.yaml  # reads runs only
 .venv/bin/python -m legend_optical_map_ml.run_summary RUN  # regenerates RUN/summary.md
 .venv/bin/python -m legend_optical_map_ml.line_of_sight store STORE --geometry G.json --name los  # sidecar columns
+.venv/bin/python -m legend_optical_map_ml.line_of_sight cache VIEW_DIR --geometry G.json --name los  # event-cache columns
 ```
 Login nodes: one single-threaded process of up to ~15 min; real data, GP fits and training
 go to Slurm (`docs/slurm.md`).

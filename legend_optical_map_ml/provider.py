@@ -4,6 +4,7 @@ Configs select it with ``data_provider: <package>.provider:OpticalDataset`` and 
 ``data_config`` to an optical data-preparation YAML.
 """
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -65,7 +66,9 @@ class OpticalDataset:
         norm = self.normalization()["phi"]
         offset, scale = np.asarray(norm["offset"], float), np.asarray(norm["scale"], float)
         moved = np.array(phi, dtype=float)  # [B, N, D_phi]; padding moves too, stays masked
-        if vertex.coordinates == "cartesian" and config.phi.momentum.coordinates == "cartesian":
+        traced = config.phi.line_of_sight is not None  # line of sight changes with the position
+        if (vertex.coordinates == "cartesian" and config.phi.momentum.coordinates == "cartesian"
+                and not traced):
             moved[..., :3] += (shift / scale[:3])[:, None, :]  # vertex first
             return moved.astype(np.asarray(phi).dtype)
         b, n, d = moved.shape
@@ -74,7 +77,11 @@ class OpticalDataset:
             (moved * scale + offset).reshape(b * n, d), config, near=donor_centres
         )
         positions = positions + np.repeat(shift, n, axis=0)
-        encoded = phi_features(positions, momenta, positions, config)[0]  # centres unused
+        if traced:  # padding decodes to the mean photon; keep a direction for the tracer
+            momenta[np.linalg.norm(momenta, axis=1) == 0] = (0.0, 0.0, 1.0)
+        encoded = phi_features(  # centres unused; line of sight traced on all CPUs
+            positions, momenta, positions, config, workers=len(os.sched_getaffinity(0))
+        )[0]
         return ((encoded - offset) / scale).reshape(b, n, d).astype(np.asarray(phi).dtype)
 
     @classmethod

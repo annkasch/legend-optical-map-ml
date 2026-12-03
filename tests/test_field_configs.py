@@ -118,8 +118,9 @@ def test_line_of_sight_variants_exist():
 @pytest.mark.parametrize("path", LOS_VARIANTS, ids=lambda p: p.name)
 def test_line_of_sight_variant_differs_from_its_twin_only_in_the_inputs(path):
     """field_<enc>.<parts>_los.yaml = field_<enc>.<parts>.yaml + extra_columns: los (9 columns,
-    dim_phi + 9), without voxel evaluation (the views do not build the columns), no score
-    config."""
+    dim_phi + 9), without voxel evaluation (selected on the store's validation photons). Its
+    score config is the twin's on the voxel view theta_absolute_los, which builds the same
+    columns (the run has no data_directory of its own)."""
     from legend_optical_map_ml.line_of_sight import COLUMNS
 
     config = _load(path)
@@ -133,7 +134,27 @@ def test_line_of_sight_variant_differs_from_its_twin_only_in_the_inputs(path):
     assert getattr(config, "data_directory", None) is None and not config.evaluation
     name = path.name.removeprefix("field_").removesuffix(".yaml").replace(".", "_")
     assert config.output_directory.parts[-3:] == (f"field_{name}", "v1", "seed0")
-    assert not (path.parent / f"score.{path.name}").exists()
+    from schemas.surrogates import load_score_config
+
+    from legend_optical_map_ml.config import load_optical_config
+    from legend_optical_map_ml.features import feature_info
+
+    score = load_score_config(path.parent / f"score.{path.name}")
+    base = load_score_config(path.parent / f"score.{path.name.replace('_los.yaml', '.yaml')}")
+    assert score.run == config.output_directory
+    assert score.output_directory == config.output_directory / "score_rate_validation_hf"
+    a, b = score.model_dump(mode="json"), base.model_dump(mode="json")
+    assert {k for k in a if a[k] != b[k]} == {
+        "run", "output_directory", "data_provider", "data_directory"}
+    assert score.data_provider == "legend_optical_map_ml.provider:OpticalDataset"
+    voxel = ROOT / "configs" / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
+    view = load_optical_config(voxel / "data.yaml").view_configs()["theta_absolute_los"]
+    assert score.data_directory == view.output_directory
+    # the view's phi columns are the run's loader columns, in the same order
+    raw = ["x", "y", "z", "px", "py", "pz"]
+    assert config.event_source_options.get("transform") is None
+    assert feature_info(view)["phi"]["names"] == [*raw, *COLUMNS]
+    assert len(raw) + len(COLUMNS) == config.dim_phi
 
 
 def test_encoding_variants_exist():

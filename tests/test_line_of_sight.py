@@ -161,3 +161,134 @@ def test_missing_or_mismatched_sidecars_are_errors(store_with_los):
     np.save(npy, np.zeros((1, len(COLUMNS)), dtype=np.float32))
     with pytest.raises(ValueError, match="do not match"):
         PhotonStream(config.store, "train", in_memory=True, extra_columns="los")
+
+
+# -- voxel views: event-cache columns, phi.line_of_sight, moved donors ---------------------------
+
+
+def los_views(tmp_path, geometry):
+    from tests.test_optical_pipeline import dataset
+    from tests.test_views import ABSOLUTE, with_views
+
+    base = with_views(dataset(tmp_path), {"absolute": ABSOLUTE})
+    los = {"phi": {**ABSOLUTE["phi"], "line_of_sight": {"name": "los", "geometry": geometry}}}
+    return base, with_views(base, {"absolute": ABSOLUTE, "los": los})
+
+
+def view_events(view, partition, fidelity):
+    rows = view.cache.locate(view.paths(view.select(partition, fidelity)))
+    return np.concatenate([view.cache.events(r) for r in rows]).astype(float)
+
+
+def test_voxel_view_reads_cached_columns(tmp_path):
+    pytest.importorskip("h5py")
+    from legend_optical_map_ml.features import feature_info
+    from legend_optical_map_ml.line_of_sight import cached_columns, write_cache
+    from legend_optical_map_ml.pipeline import ensure_prepared_optical_data, load_partition
+    from legend_optical_map_ml.view import OpticalView
+
+    geometry = geometry_file(tmp_path)
+    base, both = los_views(tmp_path, geometry)
+    ensure_prepared_optical_data(base)
+    with pytest.raises(FileNotFoundError, match="line_of_sight cache"):
+        ensure_prepared_optical_data(both)  # no cached columns yet
+    absolute = OpticalView(base.view_directory("absolute"))
+    rows = absolute.cache.locate(absolute.paths(absolute.rows))
+    assert write_cache(absolute.cache, rows[:5], geometry, "los") == 5
+    with pytest.raises(ValueError, match="No 'los' line-of-sight columns"):
+        cached_columns(absolute.cache, rows, "los", geometry)  # NaN rows: not computed
+    assert write_cache(absolute.cache, rows, geometry, "los", workers=2) == len(rows) - 5
+    assert write_cache(absolute.cache, rows, geometry, "los") == 0  # all present
+    ensure_prepared_optical_data(both)
+    los = OpticalView(both.view_directory("los"))
+    assert np.array_equal(los.rows, absolute.rows)
+    names = feature_info(both.view_configs()["los"])["phi"]["names"]
+    assert names == ["x", "y", "z", "px", "py", "pz", *COLUMNS]
+    for partition, fidelity in sorted(los.available()):
+        batch = load_partition(both.view_directory("los"), partition, fidelity)[0]
+        plain = load_partition(both.view_directory("absolute"), partition, fidelity)[0]
+        norm = los.meta["normalization"]["phi"]
+        raw = batch.phi * np.asarray(norm["scale"]) + np.asarray(norm["offset"])
+        valid = np.arange(raw.shape[1]) < batch.events_per_design_point[:, None]
+        events = view_events(los, partition, fidelity)
+        expected = columns(events[:, :3], events[:, 3:], geometry)
+        np.testing.assert_allclose(raw[valid][:, 6:], expected, atol=1e-5)
+        assert np.array_equal(batch.labels, plain.labels)
+    # Normalization: moments of the fit files' events, line-of-sight columns included.
+    norm = los.meta["normalization"]
+    fit = [p for p in los.paths(los.rows) if any(p.endswith("/" + f) for f in norm["fit_files"])]
+    events = np.concatenate([los.cache.events(r) for r in los.cache.locate(fit)]).astype(float)
+    expected = columns(events[:, :3], events[:, 3:], geometry).mean(0)
+    np.testing.assert_allclose(norm["phi"]["offset"][6:], expected, atol=1e-5)
+    # Another geometry is an error for reading and for adding rows.
+    other = tmp_path / "other.json"
+    other.write_text(geometry.read_text().replace('"units"', '"note": 1, "units"'))
+    with pytest.raises(ValueError, match="another geometry"):
+        write_cache(absolute.cache, rows, other, "los")
+    with pytest.raises(ValueError, match="another geometry"):
+        cached_columns(absolute.cache, rows, "los", other)
+
+
+def test_moved_donors_are_traced_at_their_new_positions(tmp_path):
+    pytest.importorskip("h5py")
+    from legend_optical_map_ml.features import decode_absolute_phi
+    from legend_optical_map_ml.line_of_sight import write_cache
+    from legend_optical_map_ml.pipeline import ensure_prepared_optical_data
+    from legend_optical_map_ml.provider import OpticalDataset
+    from legend_optical_map_ml.view import OpticalView
+
+    geometry = geometry_file(tmp_path)
+    base, both = los_views(tmp_path, geometry)
+    ensure_prepared_optical_data(base)
+    absolute = OpticalView(base.view_directory("absolute"))
+    write_cache(absolute.cache, absolute.cache.locate(absolute.paths(absolute.rows)), geometry)
+    ensure_prepared_optical_data(both)
+    plain, los = (OpticalDataset(both.view_directory(n)) for n in ("absolute", "los"))
+    source, target = ("train", "lf"), ("validation", "lf")
+    donors = los.load(*source)[0]
+    rows = np.arange(los.load(*target)[0].batch_size) % donors.batch_size
+    moved = los.transfer_events(donors.phi[rows], source, rows, target)
+    moved_plain = plain.transfer_events(plain.load(*source)[0].phi[rows], source, rows, target)
+    valid = np.arange(moved.shape[1]) < donors.events_per_design_point[rows][:, None]
+
+    def raw(provider, phi):
+        norm = provider.normalization()["phi"]
+        return phi * np.asarray(norm["scale"]) + np.asarray(norm["offset"])
+
+    r, rp = raw(los, moved)[valid], raw(plain, moved_plain)[valid]
+    np.testing.assert_allclose(r[:, :6], rp, atol=1e-5)  # vertex moved as without line of sight
+    positions, momenta = decode_absolute_phi(r, los.view.config)
+    np.testing.assert_allclose(r[:, 6:], columns(positions, momenta, geometry), atol=1e-4)
+    assert not np.allclose(r[:, 6:], raw(los, donors.phi[rows])[valid][:, 6:])  # columns changed
+
+
+def test_line_of_sight_config_rules(tmp_path):
+    import yaml
+
+    from legend_optical_map_ml.config import (
+        OpticalDataConfig,
+        StreamTransformConfig,
+        load_optical_config,
+    )
+
+    los = {"name": "los", "geometry": "geometry.json"}
+    with pytest.raises(ValueError, match="extra_columns"):
+        StreamTransformConfig.model_validate(
+            {"phi": {"vertex": {"representation": "absolute"}, "line_of_sight": los}})
+    base, _ = los_views(tmp_path, geometry_file(tmp_path))
+    data = base.model_dump(mode="json")
+    with pytest.raises(ValueError, match="needs vertex absolute"):
+        OpticalDataConfig.model_validate({**data, "views": {"x": {"phi": {"line_of_sight": los}}}})
+    # Geometry paths resolve relative to the data YAML, in the top level and in views.
+    data["phi"] = {"vertex": {"representation": "absolute"}, "line_of_sight": los}
+    data["views"] = {"v": {"phi": data["phi"]}}
+    path = tmp_path / "configs" / "data.yaml"
+    path.parent.mkdir()
+    path.write_text(yaml.safe_dump(data))
+    loaded = load_optical_config(path)
+    for config in loaded.view_configs().values():
+        assert config.phi.line_of_sight.geometry == path.parent / "geometry.json"
+    # Stored configs without the key read as no line of sight (no re-preparation).
+    stored = base.stored()
+    stored["phi"].pop("line_of_sight")
+    assert OpticalDataConfig.model_validate(stored) == base.model_copy(update={"views": {}})

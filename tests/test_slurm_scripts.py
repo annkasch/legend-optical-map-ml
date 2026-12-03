@@ -172,12 +172,14 @@ def _run_los(tmp_path, *args, cpus="8"):
     return result, record.read_text().split("\n")[:-1] if record.exists() else None
 
 
-def test_line_of_sight_job_passes_store_geometry_name_and_workers(tmp_path):
-    result, args = _run_los(tmp_path, "store", "geo.json")
+def test_line_of_sight_job_passes_mode_target_geometry_name_and_workers(tmp_path):
+    result, args = _run_los(tmp_path, "store", "STORE", "geo.json")
     assert result.returncode == 0, result.stderr
-    assert args == ["/bin/true", "-m", "legend_optical_map_ml.line_of_sight", "store", "store",
+    assert args == ["/bin/true", "-m", "legend_optical_map_ml.line_of_sight", "store", "STORE",
                     "--geometry", "geo.json", "--name", "los", "--workers", "8"]
-    _, args = _run_los(tmp_path, "store", "geo.json", "los2", cpus="4")
-    assert args[-4:] == ["--name", "los2", "--workers", "4"]
-    result, _ = _run_los(tmp_path, "store")
+    _, args = _run_los(tmp_path, "cache", "VIEW", "geo.json", "los2", cpus="4")
+    assert args[3:5] == ["cache", "VIEW"] and args[-4:] == ["--name", "los2", "--workers", "4"]
+    result, _ = _run_los(tmp_path, "store", "STORE")
     assert result.returncode != 0
+    result, _ = _run_los(tmp_path, "other", "STORE", "geo.json")
+    assert result.returncode == 2

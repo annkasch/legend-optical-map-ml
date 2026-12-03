@@ -91,6 +91,10 @@ zero-padded with per-voxel `event_counts`).
 - `theta.cylindrical.angle_weighting: radius` (with `sin_cos`) uses r·sin and r·cos instead of
   sin and cos: continuous on the axis, where the azimuth is undefined (taken as 0; the local
   frame of an event exactly on the axis is then arbitrary).
+- `phi.line_of_sight: {name, geometry}` appends the 9 line-of-sight columns
+  (`docs/line-of-sight.md`, Voxel views) after vertex and momentum; needs an absolute vertex.
+  They are read from the event cache's `line_of_sight/<name>/` columns, which must exist for
+  every file of the view before it is prepared; `geometry` is relative to the data YAML.
 - `target.kind: any_channel` (an event is positive with a hit in any channel) or
   `single_channel` with `detector_id`.
 - `normalization.fit_fidelities` optionally restricts which fidelities enter the statistics.

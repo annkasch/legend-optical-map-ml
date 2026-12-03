@@ -156,9 +156,22 @@ class MomentumConfig(StrictModel):
     coordinates: Literal["cartesian", "cylindrical"] = "cartesian"
 
 
+class LineOfSightConfig(StrictModel):
+    """Line-of-sight columns appended to phi (docs/line-of-sight.md, Voxel views).
+
+    Read from the event cache's ``line_of_sight/<name>/`` columns (written by
+    ``python -m legend_optical_map_ml.line_of_sight cache``) for the cached files; traced from
+    ``geometry`` for photons that are not cached files (moved donor photons).
+    """
+
+    name: str = "los"
+    geometry: Path
+
+
 class PhiConfig(StrictModel):
     vertex: VertexConfig = Field(default_factory=VertexConfig)
     momentum: MomentumConfig = Field(default_factory=MomentumConfig)
+    line_of_sight: LineOfSightConfig | None = None
 
 
 class StreamTransformConfig(StrictModel):
@@ -181,6 +194,11 @@ class StreamTransformConfig(StrictModel):
             raise ValueError("stream transform needs vertex or momentum inputs")
         if vertex == "omit" and self.phi.momentum.coordinates == "cylindrical":
             raise ValueError("cylindrical momentum needs the vertex azimuth: vertex absolute")
+        if self.phi.line_of_sight is not None:
+            raise ValueError(
+                "stream line-of-sight inputs come from store sidecars: "
+                "event_source_options extra_columns, not transform.phi.line_of_sight"
+            )
         return self
 
     def matches(self, view: "OpticalDataConfig") -> bool:
@@ -270,6 +288,12 @@ class OpticalDataConfig(StrictModel):
             ):
                 label = "top-level view" if name is None else f"view {name}"
                 raise ValueError(f"{label}: theta.model_input false needs phi inputs")
+            if phi.line_of_sight is not None and phi.vertex.representation != "absolute":
+                label = "top-level view" if name is None else f"view {name}"
+                raise ValueError(
+                    f"{label}: phi.line_of_sight needs vertex absolute "
+                    "(moved donor photons are traced from their absolute positions)"
+                )
         for name, view in self.views.items():
             if view.theta is not None and _grouping(view.theta) != _grouping(self.theta):
                 raise ValueError(
@@ -348,6 +372,9 @@ def load_optical_config(path: str | Path) -> OpticalDataConfig:
         source.path = resolve(source.path)
     config.output_directory = resolve(config.output_directory)
     resolve_cache_directory(config, resolve)
+    for phi in [config.phi, *(v.phi for v in config.views.values() if v.phi is not None)]:
+        if phi.line_of_sight is not None:
+            phi.line_of_sight.geometry = resolve(phi.line_of_sight.geometry)
     config.split.manifest = resolve(config.split.manifest)
     return config
 
