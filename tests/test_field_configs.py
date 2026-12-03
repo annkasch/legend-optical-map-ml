@@ -101,6 +101,39 @@ def test_variant_changes_its_fields_and_has_its_own_run_and_score(path):
 
 ENCODING_VARIANTS = sorted((ROOT / "configs" / FOLDERS[0]).glob("field_*.*.yaml"))
 ENCODING_VARIANTS = [p for p in ENCODING_VARIANTS if not p.name.startswith("field_f2.")]
+# `_los` (last part) = the twin without it plus the line-of-sight columns (docs/line-of-sight.md)
+LOS_VARIANTS = [p for p in ENCODING_VARIANTS if p.stem.endswith("_los")]
+ENCODING_VARIANTS = [p for p in ENCODING_VARIANTS if p not in LOS_VARIANTS]
+LOS_ALLOWED = {  # what a line-of-sight run may change against its twin
+    ("event_source_options",), ("dim_phi",), ("dim_theta",), ("data_provider",),
+    ("data_directory",), ("data_config",), ("evaluation",), ("history_design_points",),
+    ("output_directory",),
+}
+
+
+def test_line_of_sight_variants_exist():
+    assert {p.name for p in LOS_VARIANTS} >= {"field_raw_mom.cos_lr3e-3_p40_b16384_los.yaml"}
+
+
+@pytest.mark.parametrize("path", LOS_VARIANTS, ids=lambda p: p.name)
+def test_line_of_sight_variant_differs_from_its_twin_only_in_the_inputs(path):
+    """field_<enc>.<parts>_los.yaml = field_<enc>.<parts>.yaml + extra_columns: los (9 columns,
+    dim_phi + 9), without voxel evaluation (the views do not build the columns), no score
+    config."""
+    from legend_optical_map_ml.line_of_sight import COLUMNS
+
+    config = _load(path)
+    twin = _load(path.with_name(path.name.replace("_los.yaml", ".yaml")))
+    changed = _changed(twin.model_dump(mode="json"), config.model_dump(mode="json"))
+    assert ("output_directory",) in changed
+    assert all(c[:1] in LOS_ALLOWED for c in changed), changed
+    assert config.event_source_options == {**twin.event_source_options, "extra_columns": "los"}
+    assert config.event_source_options["in_memory"] is True
+    assert config.dim_phi == twin.dim_phi + len(COLUMNS)
+    assert getattr(config, "data_directory", None) is None and not config.evaluation
+    name = path.name.removeprefix("field_").removesuffix(".yaml").replace(".", "_")
+    assert config.output_directory.parts[-3:] == (f"field_{name}", "v1", "seed0")
+    assert not (path.parent / f"score.{path.name}").exists()
 
 
 def test_encoding_variants_exist():
