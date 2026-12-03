@@ -11,6 +11,7 @@ the repository root, default to account m2676, `debug` QOS and 15 min, and log t
 | `predict_surrogate.sbatch CHECKPOINT DATA_DIR PARTITION [options]` | CPU node, context-free mean prediction |
 | `submit_surrogate_pipeline.sh RUN.yaml GP.yaml [sbatch options]` | train → predict → MFGP as dependent jobs |
 | `train_photon_field.sbatch CONFIG.yaml` | GPU node, `core.surrogates stream`; NERSC `pytorch` module, RESUM_FLEX from `RESUM_FLEX_ROOT`, else the checkout installed into `.venv` (README setup; same as the CPU jobs); `--gpus-per-node=4` runs DDP via torchrun |
+| `line_of_sight.sbatch STORE GEOMETRY.json [NAME]` | CPU node (128 workers), line-of-sight sidecar columns for every shard of a photon store (`docs/line-of-sight.md`); NAME defaults to `los` |
 
 GP fits need many BLAS threads: `BLAS_THREADS=32` for `mfgp` / `binomial` (with 1 thread
 the LBNL binomial GP timed out after 4 h; with 32 it took 34 min). Give a long time limit only

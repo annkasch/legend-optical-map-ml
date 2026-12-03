@@ -152,3 +152,32 @@ def test_field_job_without_a_checkout_is_refused(tmp_path, case):
     result, first = _run_field(tmp_path, root=root)
     assert result.returncode == 2 and first is None
     assert "RESUM_FLEX_ROOT" in result.stderr
+
+
+LOS_SCRIPT = SCRIPT.parent / "line_of_sight.sbatch"
+
+
+def _run_los(tmp_path, *args, cpus="8"):
+    stub = tmp_path / "bin"
+    stub.mkdir(exist_ok=True)
+    srun = stub / "srun"
+    srun.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$SRUN_ARGS"\n')
+    srun.chmod(0o755)
+    record = tmp_path / "args.txt"
+    env = {**os.environ, "PATH": f"{stub}:{os.environ['PATH']}",
+           "SLURM_SUBMIT_DIR": str(SCRIPT.parents[2]), "SLURM_JOB_ID": "0",
+           "SLURM_CPUS_PER_TASK": cpus, "RESUM_PYTHON": "/bin/true", "SRUN_ARGS": str(record)}
+    result = subprocess.run(["bash", str(LOS_SCRIPT), *args], env=env, capture_output=True,
+                            text=True, check=False)
+    return result, record.read_text().split("\n")[:-1] if record.exists() else None
+
+
+def test_line_of_sight_job_passes_store_geometry_name_and_workers(tmp_path):
+    result, args = _run_los(tmp_path, "store", "geo.json")
+    assert result.returncode == 0, result.stderr
+    assert args == ["/bin/true", "-m", "legend_optical_map_ml.line_of_sight", "store", "store",
+                    "--geometry", "geo.json", "--name", "los", "--workers", "8"]
+    _, args = _run_los(tmp_path, "store", "geo.json", "los2", cpus="4")
+    assert args[-4:] == ["--name", "los2", "--workers", "4"]
+    result, _ = _run_los(tmp_path, "store")
+    assert result.returncode != 0
