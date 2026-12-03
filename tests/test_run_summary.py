@@ -183,14 +183,12 @@ def test_stream_run_without_design_point_split(tmp_path):
     assert "| validation/stream best | gain 95 % CI | [-0.001, 0.005] |" in text
 
 
-def test_summary_is_replaced_and_the_interpretation_kept(tmp_path):
+def test_summary_is_replaced_on_every_call(tmp_path):
     run = _run(tmp_path)
     path = write_summary(run)
     path.write_text("stale")
-    (run / "interpretation.md").write_text("written by the reader")
     assert write_summary(run) == path
     assert path.read_text().startswith("# Run summary: model/v1/seed0")
-    assert (run / "interpretation.md").read_text() == "written by the reader"
 
 
 def test_template_and_values_must_match():

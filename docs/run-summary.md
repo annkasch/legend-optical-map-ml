@@ -9,15 +9,8 @@ comparison with other runs or models (that is the benchmark's job, `benchmark.md
 
 Reads the run, never changes its results, and writes `RUN/summary.md`. Login node; seconds.
 Run it after training and again after every `score` stage of the run, so the score sections
-are in: the summary holds no hand-written text and is replaced on every call.
-
-Two files per run:
-
-- `summary.md`: generated. The template explains every metric and test; the script fills in
-  the numbers.
-- `interpretation.md`: written by whoever reads the results (for the agent: `CLAUDE.local.md`),
-  from `summary.md`; what the results mean for this run, why checks flag, how they fit
-  together. The script never writes or reads it.
+are in: the summary holds no hand-written text and is replaced on every call. The template
+explains every metric and test; the script fills in the numbers.
 
 ## What it reads
 

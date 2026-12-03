@@ -8,8 +8,7 @@ split, fidelity and checkpoint), every ``score_*/score.json`` of the RESUM_FLEX 
 stage, ``experiment.json``, ``compute.json`` and its plot files, and writes ``RUN/summary.md``:
 automatic checks with the threshold each uses, then one table per result group. Keys the
 script does not know are listed under "Other results", so nothing is dropped. The summary
-holds no written interpretation and is replaced on every call; the interpretation goes to
-``RUN/interpretation.md``, which this script never writes. GP runs (``mfgp``, ``binomial``)
+holds no hand-written text and is replaced on every call. GP runs (``mfgp``, ``binomial``)
 are not covered: their results have another layout. Thresholds: ``docs/run-summary.md``.
 """
 
@@ -529,7 +528,7 @@ def render(run: Path, template: Path = TEMPLATE) -> str:
 
 
 def write_summary(run) -> Path:
-    """Write ``RUN/summary.md`` (replaced on every call; ``interpretation.md`` is not touched)."""
+    """Write ``RUN/summary.md`` (replaced on every call)."""
     path = Path(run) / "summary.md"
     path.write_text(render(Path(run)))
     return path
