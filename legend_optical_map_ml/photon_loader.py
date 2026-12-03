@@ -35,6 +35,14 @@ overlap. ``in_memory`` keeps the rank's shards in RAM after the first read; smal
 
 A pass is deterministic for a given (seed, pass, rank, world size, device type), so
 ``batches(start_batch=k)`` resumes after a checkpoint without replaying earlier batches.
+
+Extra columns (``extra_columns``, e.g. ``los`` from ``line_of_sight.py``): precomputed
+per-photon columns in a sidecar file next to each shard (``<shard>.<name>.npy``). They are
+appended after the (transformed) record columns, before the label bits, in ``batches()``,
+``load()``, ``normalization()`` and ``columns``. In memory the rows are [N, 7 + K] (x, y, z,
+px, py, pz, extras, label), so blocks, buffers and permutations stay as without them; needs
+``in_memory``. The normalization then comes from the sample (as with a transform), extras
+included.
 """
 
 import os
@@ -54,6 +62,7 @@ from legend_optical_map_ml.features import (
     stream_features,
     stream_features_torch,
 )
+from legend_optical_map_ml.line_of_sight import read_sidecar
 from legend_optical_map_ml.photon_store import (
     COLUMNS,
     RECORD,
@@ -111,6 +120,7 @@ class PhotonStream:
         threads: int = 4,
         transform: dict | None = None,
         normalization_photons: int = NORMALIZATION_PHOTONS,
+        extra_columns: str | None = None,
     ):
         if not 0 <= rank < world_size:
             raise ValueError("rank must lie in [0, world_size)")
@@ -130,23 +140,50 @@ class PhotonStream:
         self.transform = StreamTransformConfig.model_validate(transform) if transform else None
         self.normalization_photons = normalization_photons
         self._normalization: dict[str, dict] = {}
+        self.extra_columns = extra_columns
+        self._extra_names: list[str] = []
+        self._extra_units: list[str] = []
+        if extra_columns:
+            if not in_memory:
+                raise ValueError("extra_columns needs in_memory: true")
+            metas = [read_sidecar(self.store, s, extra_columns)[1]
+                     for s in self.shards + shards(self.manifest, "train")]
+            if any(m["columns"] != metas[0]["columns"] for m in metas):
+                raise ValueError(f"'{extra_columns}' columns differ between shards")
+            if len({m.get("geometry_sha256") for m in metas}) > 1:
+                raise ValueError(f"'{extra_columns}' columns come from different geometries")
+            self._extra_names, self._extra_units = metas[0]["columns"], metas[0]["units"]
+        self.width = WIDTH + len(self._extra_names)  # values per row in memory and buffers
 
     @property
     def columns(self) -> tuple[list[str], list[str]]:
         """(names, units) of the input columns of a batch (transformed if configured)."""
         if self.transform is None:
-            return list(COLUMNS), list(UNITS)
-        names, units = stream_feature_names(self.transform)
-        return list(names), list(units)
+            names, units = list(COLUMNS), list(UNITS)
+        else:
+            names, units = (list(v) for v in stream_feature_names(self.transform))
+        return names + list(self._extra_names), units + list(self._extra_units)
+
+    def _with_extras(self, shard: dict, start: int, records: np.ndarray) -> np.ndarray:
+        """Raw records [n, 7] -> rows [n, 7 + K]: inputs, the shard's extra columns, label."""
+        if not self.extra_columns:
+            return records
+        values, _ = read_sidecar(self.store, shard, self.extra_columns)
+        out = np.empty((len(records), self.width), dtype=np.float32)
+        out[:, : WIDTH - 1] = records[:, : WIDTH - 1]
+        out[:, WIDTH - 1 : -1] = values[start : start + len(records)]
+        out.view(np.uint32)[:, -1] = records.view(np.uint32)[:, WIDTH - 1]
+        return out
 
     def _transformed(self, records: np.ndarray) -> np.ndarray:
-        """Raw records [N, 7] -> [N, W + 1] (numpy reference), label bits copied unchanged."""
+        """Rows [N, 7 + K] -> [N, W + 1] (numpy reference); extras and label bits unchanged."""
         if self.transform is None:
             return records
-        features = stream_features(records, self.transform)[0]
-        out = np.empty((len(records), features.shape[1] + 1), dtype=np.float32)
-        out[:, :-1] = features
-        out.view(np.uint32)[:, -1] = records.view(np.uint32)[:, WIDTH - 1]
+        features = stream_features(records[:, : WIDTH - 1], self.transform)[0]
+        out = np.empty((len(records), features.shape[1] + records.shape[1] - WIDTH + 1),
+                       dtype=np.float32)
+        out[:, : features.shape[1]] = features
+        out[:, features.shape[1] :] = records[:, WIDTH - 1 :]  # extras, label (bits as float32)
         return out
 
     def _transformed_torch(self, data):
@@ -155,6 +192,7 @@ class PhotonStream:
             return data
         torch = _torch()
         return torch.cat([stream_features_torch(data, self.transform), data[:, WIDTH - 1 :]], 1)
+        # data[:, WIDTH - 1:] = extra columns (if any) and the label bits
 
     # -- sizes and metadata ---------------------------------------------------------------------
 
@@ -183,7 +221,7 @@ class PhotonStream:
         Raw columns: exact, from the merged shard moments. With a transform: from the
         transformed columns of a fixed sample (first photons of every train shard).
         """
-        if self.transform is None:
+        if self.transform is None and not self.extra_columns:
             return normalization(self.manifest, method)
         if method not in self._normalization:
             train = shards(self.manifest, "train")
@@ -195,7 +233,8 @@ class PhotonStream:
                 n = min(per_shard, shard["n_photons"])
                 records = np.empty((n, WIDTH), dtype=np.float32)
                 self._read_records(self.store / shard["records"], 0, n, records)
-                moments.add(self._transformed(records)[:, :-1])
+                rows = self._with_extras(shard, 0, records)
+                moments.add(self._transformed(rows)[:, :-1])
             names, units = self.columns
             self._normalization[method] = dict(
                 columns=names,
@@ -203,7 +242,8 @@ class PhotonStream:
                 split="train",
                 n_photons=int(moments.n),
                 sample="first photons of every train shard",
-                transform=self.transform.model_dump(mode="json"),
+                transform=self.transform and self.transform.model_dump(mode="json"),
+                extra_columns=self.extra_columns,
                 **AffineTransform.from_moments(moments, method).to_dict(),
             )
         return self._normalization[method]
@@ -285,7 +325,7 @@ class PhotonStream:
         def read(i):
             array = np.empty((self.shards[i]["n_photons"], WIDTH), dtype=np.float32)
             self._read_into(i, 0, len(array), array)
-            return i, array
+            return i, self._with_extras(self.shards[i], 0, array)
 
         for i, array in pool.map(read, missing):
             self._memory[i] = array
@@ -332,11 +372,13 @@ class PhotonStream:
 
     def load(self) -> np.ndarray:
         """All photons of the split as float32 [N, W + 1] in shard order (e.g. validation)."""
-        out = np.empty((self.n_photons, WIDTH), dtype=np.float32)
+        out = np.empty((self.n_photons, self.width), dtype=np.float32)
         position = 0
         for i, shard in enumerate(self.shards):
             n = shard["n_photons"]
-            self._read_into(i, 0, n, out[position : position + n])
+            records = np.empty((n, WIDTH), dtype=np.float32)
+            self._read_into(i, 0, n, records)
+            out[position : position + n] = self._with_extras(shard, 0, records)
             position += n
         return self._transformed(out)
 
@@ -368,7 +410,7 @@ class PhotonStream:
         capacity = max(sum(b.size for b in buffer) for buffer in plan)
         slots = queue.Queue()
         for _ in range(self.prefetch + 1):
-            host = torch.empty((capacity, WIDTH), dtype=torch.float32, pin_memory=cuda)
+            host = torch.empty((capacity, self.width), dtype=torch.float32, pin_memory=cuda)
             slots.put(host)
         ready = queue.Queue(maxsize=self.prefetch)
         stop = threading.Event()

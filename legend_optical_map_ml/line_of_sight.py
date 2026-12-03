@@ -1,0 +1,283 @@
+"""Line-of-sight inputs: what a photon's straight ray meets first in the detector geometry.
+
+Geometry: a JSON file from ``scripts/extract_geometry.py`` (mm, world frame = photon frame):
+``fibres`` [x, y, z_bottom, z_top] (vertical TPB fibres, grouped into shrouds around the
+strings), ``crystals`` (HPGe as vertical cylinders: x, y, z0, z1, r) and ``solids`` (other
+string parts as axis-aligned bounding boxes; the re-entrance tube is used as the outer wall
+of radius ``r_wall`` about the z axis, not as a box).
+
+The ray from the vertex along the momentum is traced to the first of: a fibre (a shroud is a
+cylinder of fibres; a ray crossing it in a gap between fibres goes on), a crystal, a solid,
+the wall. Columns per photon (``COLUMNS``):
+
+- ``los_fibre_near`` / ``los_fibre_other`` / ``los_ge`` / ``los_solid`` / ``los_wall``:
+  one-hot class of the first hit; ``near`` = the shroud whose axis is nearest the vertex;
+- ``los_distance``: distance to the first hit (m, at most ``MAX_DISTANCE``);
+- ``los_fibre_distance``: distance to the first fibre hit (m, ``MAX_DISTANCE`` if none);
+- ``los_axis_distance``: distance of the vertex from the nearest string axis (m);
+- ``los_axis_cos``: cosine between the horizontal direction and the outward radial vector
+  from that axis (0 for a vertical ray or a vertex on the axis).
+
+Approximations: straight rays (no scattering or reflection), solids as bounding boxes,
+crystals as plain cylinders, only the parts in the geometry file.
+
+Stores: ``write_store`` computes the columns for every shard of a photon store into a sidecar
+``<shard>.<name>.npy`` (float32 [N, 9]) with ``<shard>.<name>.json`` (columns, units,
+n_photons, geometry path and sha256, code provenance), read by ``photon_loader`` with
+``extra_columns: <name>``.
+
+    python -m legend_optical_map_ml.line_of_sight store STORE --geometry GEOMETRY.json \
+        --name los --workers 32
+"""
+
+import argparse
+import hashlib
+import json
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from legend_optical_map_ml.photon_store import load_manifest, shards
+from legend_optical_map_ml.provenance import code_block
+
+CLASSES = ("fibre_near", "fibre_other", "ge", "solid", "wall")
+COLUMNS = (*(f"los_{c}" for c in CLASSES), "los_distance", "los_fibre_distance",
+           "los_axis_distance", "los_axis_cos")
+UNITS = ("1",) * len(CLASSES) + ("m", "m", "m", "1")
+MAX_DISTANCE = 3.0  # m
+SHROUD_RADIUS_MAX = 80.0  # mm: fibres within this distance of a string axis form its shroud
+CHUNK = 1000  # photons per vectorized step (memory ~ CHUNK x solids)
+TASK_PHOTONS = 100_000
+INF = np.inf
+
+
+class Geometry:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        raw = self.path.read_bytes()
+        self.sha256 = hashlib.sha256(raw).hexdigest()
+        g = json.loads(raw)
+        if g.get("units", "mm") != "mm":
+            raise ValueError(f"{path}: geometry units must be mm")
+        fibres = np.asarray(g["fibres"], dtype=float).reshape(-1, 4)
+        crystals = g["crystals"]
+        if not crystals:
+            raise ValueError(f"{path}: no crystals, so no string axes")
+        self.crystals = np.array([[c["x"], c["y"], c["z0"], c["z1"], c["r"]] for c in crystals])
+        self.axes = np.unique(np.round(self.crystals[:, :2], 3), axis=0)
+        self.shrouds = []  # (axis xy, radius, sorted fibre azimuths, half angular width, z range)
+        for axis in self.axes:
+            d = fibres[:, :2] - axis
+            s = np.hypot(d[:, 0], d[:, 1]) < SHROUD_RADIUS_MAX
+            if s.any():
+                r = float(np.hypot(d[s, 0], d[s, 1]).mean())
+                az = np.sort(np.arctan2(d[s, 1], d[s, 0]))
+                z = (fibres[s, 2].min(), fibres[s, 3].max())
+                self.shrouds.append((axis, r, az, 0.5 / r, z))
+        boxes = [s for s in g["solids"] if "reentrance" not in s["name"]]
+        tube = [s for s in g["solids"] if "reentrance" in s["name"]]
+        self.lo = np.array([s["lo"] for s in boxes], dtype=float).reshape(-1, 3)
+        self.hi = np.array([s["hi"] for s in boxes], dtype=float).reshape(-1, 3)
+        self.r_wall = (float(min((t["hi"][0] - t["lo"][0]) / 2 for t in tube)) if tube
+                       else float(g.get("r_wall", 1000.0)))
+
+    # -- ray tests (p [M, 3] mm, u [M, 3] unit vectors) ------------------------------------------
+
+    @staticmethod
+    def _circle(p, u, axis, r):
+        """Ray (xy) vs circle: the two roots t, nan where missed."""
+        d = p[:, :2] - axis
+        a = (u[:, :2] ** 2).sum(1)
+        b = 2 * (d * u[:, :2]).sum(1)
+        c = (d**2).sum(1) - r * r
+        disc = b * b - 4 * a * c
+        with np.errstate(invalid="ignore", divide="ignore"):
+            sq = np.sqrt(np.where((disc > 0) & (a > 0), disc, np.nan))
+            return (-b - sq) / (2 * a), (-b + sq) / (2 * a)
+
+    def _fibres(self, p, u, near):
+        """Distance to the first fibre and whether it belongs to the nearest shroud."""
+        best, is_near = np.full(len(p), INF), np.zeros(len(p), bool)
+        for index, (axis, r, az, half, (z0, z1)) in enumerate(self.shrouds):
+            for t in self._circle(p, u, axis, r):
+                t = np.nan_to_num(t, nan=-1.0)
+                hit = p + t[:, None] * u
+                phi = np.arctan2(hit[:, 1] - axis[1], hit[:, 0] - axis[0])
+                i = np.searchsorted(az, phi)
+                gap = np.minimum(np.abs(phi - az[(i - 1) % len(az)]),
+                                 np.abs(phi - az[i % len(az)]))
+                gap = np.minimum(gap, 2 * np.pi - gap)
+                ok = (t > 1e-9) & (gap < half) & (hit[:, 2] >= z0) & (hit[:, 2] <= z1)
+                better = ok & (t < best)
+                best[better] = t[better]
+                is_near[better] = near[better] == index
+        return best, is_near
+
+    def _crystals(self, p, u):
+        best = np.full(len(p), INF)
+        for x, y, z0, z1, r in self.crystals:
+            t1, _ = self._circle(p, u, np.array([x, y]), r)
+            z = p[:, 2] + t1 * u[:, 2]
+            side = (t1 > 0) & (z >= z0) & (z <= z1)
+            best = np.where(side & (t1 < best), t1, best)
+            for zc in (z0, z1):
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    t = (zc - p[:, 2]) / u[:, 2]
+                    q = p[:, :2] + t[:, None] * u[:, :2]
+                    cap = (t > 0) & (np.hypot(q[:, 0] - x, q[:, 1] - y) <= r)
+                best = np.where(cap & (t < best), t, best)
+        return best
+
+    def _solids(self, p, u):
+        if not len(self.lo):
+            return np.full(len(p), INF)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inv = 1 / u
+            t1 = (self.lo[None] - p[:, None]) * inv[:, None]
+            t2 = (self.hi[None] - p[:, None]) * inv[:, None]
+            # a ray parallel to a slab: inside it -> (-inf, inf), outside -> empty
+            low, high = np.fmin(t1, t2), np.fmax(t1, t2)
+            beside = (p[:, None] < self.lo[None]) | (p[:, None] > self.hi[None])
+            outside = (u[:, None] == 0) & beside
+            low = np.where(u[:, None] == 0, -INF, low)
+            high = np.where(u[:, None] == 0, np.where(outside, -INF, INF), high)
+        tmin, tmax = low.max(2), high.min(2)
+        t = np.where((tmax >= tmin) & (tmin > 0), tmin, INF)
+        return t.min(1)
+
+    def _wall(self, p, u):
+        return np.nan_to_num(self._circle(p, u, np.zeros(2), self.r_wall)[1], nan=INF)
+
+    def nearest_axis(self, p):
+        """Index of the string axis nearest each vertex (xy), and its distance (mm)."""
+        d = np.hypot(p[:, None, 0] - self.axes[None, :, 0], p[:, None, 1] - self.axes[None, :, 1])
+        i = d.argmin(1)
+        return i, d[np.arange(len(p)), i]
+
+    def trace(self, p, u):
+        """Per photon: first-hit class (CLASSES index), distances to it and to the first fibre."""
+        out = np.zeros((len(p), 3))
+        shroud_of_axis = {tuple(a): i for i, (a, *_) in enumerate(self.shrouds)}
+        for s in range(0, len(p), CHUNK):
+            ps, us = p[s : s + CHUNK], u[s : s + CHUNK]
+            axis, _ = self.nearest_axis(ps)
+            near = np.array([shroud_of_axis.get(tuple(self.axes[a]), -1) for a in axis])
+            tf, is_near = self._fibres(ps, us, near)
+            d = np.stack([np.where(is_near, tf, INF), np.where(is_near, INF, tf),
+                          self._crystals(ps, us), self._solids(ps, us), self._wall(ps, us)], 1)
+            cls = d.argmin(1)
+            first = d[np.arange(len(cls)), cls]
+            cls = np.where(np.isinf(first), CLASSES.index("wall"), cls)  # meets nothing: escapes
+            out[s : s + CHUNK] = np.c_[cls, first, tf]
+        return out
+
+
+@lru_cache(maxsize=4)
+def load_geometry(path: str) -> Geometry:
+    return Geometry(path)
+
+
+def columns(positions, momenta, geometry: Geometry | str | Path) -> np.ndarray:
+    """Line-of-sight columns float32 [N, 9] for vertices (m) and momenta (any length)."""
+    if not isinstance(geometry, Geometry):
+        geometry = load_geometry(str(Path(geometry).resolve()))
+    p = np.asarray(positions, dtype=float) * 1e3
+    m = np.asarray(momenta, dtype=float)
+    norm = np.linalg.norm(m, axis=1, keepdims=True)
+    if np.any(norm == 0):
+        raise ValueError("zero momentum has no direction")
+    u = m / norm
+    tr = geometry.trace(p, u)
+    axis, rho = geometry.nearest_axis(p)
+    radial = p[:, :2] - geometry.axes[axis]
+    horizontal = np.hypot(u[:, 0], u[:, 1])
+    with np.errstate(invalid="ignore", divide="ignore"):
+        cos = (radial * u[:, :2]).sum(1) / (rho * horizontal)
+    cos = np.where((rho > 0) & (horizontal > 0), cos, 0.0)
+    onehot = np.eye(len(CLASSES))[tr[:, 0].astype(int)]
+    cap = MAX_DISTANCE * 1e3
+    return np.column_stack([onehot, np.minimum(tr[:, 1], cap) / 1e3,
+                            np.minimum(tr[:, 2], cap) / 1e3, rho / 1e3, cos]).astype(np.float32)
+
+
+# -- photon store sidecars ---------------------------------------------------------------------
+
+
+def sidecar_paths(store: Path, shard: dict, name: str) -> tuple[Path, Path]:
+    records = Path(store) / shard["records"]
+    stem = records.with_suffix("")
+    return stem.with_name(f"{stem.name}.{name}.npy"), stem.with_name(f"{stem.name}.{name}.json")
+
+
+def _task(args):
+    records_path, start, stop, geometry_path = args
+    rec = np.fromfile(records_path, dtype=np.float32, count=7 * (stop - start),
+                      offset=28 * start).reshape(-1, 7)
+    return start, columns(rec[:, :3], rec[:, 3:6], geometry_path)
+
+
+def write_store(store: str | Path, geometry_path: str | Path, name: str = "los", *,
+                splits=("train", "validation", "test"), workers: int = 1) -> list[Path]:
+    """Sidecar columns for every shard of the given splits; returns the written .npy paths."""
+    store, geometry_path = Path(store), Path(geometry_path).resolve()
+    geometry = load_geometry(str(geometry_path))
+    manifest = load_manifest(store)
+    written = []
+    for split in splits:
+        for shard in shards(manifest, split):
+            n = shard["n_photons"]
+            records = store / shard["records"]
+            out = np.empty((n, len(COLUMNS)), dtype=np.float32)
+            tasks = [(str(records), a, min(a + TASK_PHOTONS, n), str(geometry_path))
+                     for a in range(0, n, TASK_PHOTONS)]
+            if workers > 1:
+                with ProcessPoolExecutor(workers) as pool:
+                    for start, values in pool.map(_task, tasks):
+                        out[start : start + len(values)] = values
+            else:
+                for start, values in map(_task, tasks):
+                    out[start : start + len(values)] = values
+            npy, meta = sidecar_paths(store, shard, name)
+            np.save(npy, out)
+            meta.write_text(json.dumps(dict(
+                name=name, columns=list(COLUMNS), units=list(UNITS), n_photons=n,
+                shard=shard["shard"], split=split, records=shard["records"],
+                geometry=str(geometry_path), geometry_sha256=geometry.sha256,
+                max_distance_m=MAX_DISTANCE, code=code_block(),
+            ), indent=1))
+            written.append(npy)
+            print(f"{npy}: {n} photons")
+    return written
+
+
+def read_sidecar(store: str | Path, shard: dict, name: str) -> tuple[np.ndarray, dict]:
+    """(values float32 [N, K] memory-mapped, metadata) of one shard; checked against the shard."""
+    npy, meta_path = sidecar_paths(Path(store), shard, name)
+    if not npy.is_file() or not meta_path.is_file():
+        raise FileNotFoundError(f"No '{name}' columns for {shard['records']} in {store} "
+                                f"(python -m legend_optical_map_ml.line_of_sight store ...)")
+    meta = json.loads(meta_path.read_text())
+    values = np.load(npy, mmap_mode="r")
+    if values.shape != (shard["n_photons"], len(meta["columns"])) or \
+            meta["n_photons"] != shard["n_photons"] or meta["records"] != shard["records"]:
+        raise ValueError(f"'{name}' columns of {shard['records']} do not match the shard")
+    return values, meta
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("store", help="write sidecar columns for every shard of a photon store")
+    s.add_argument("store")
+    s.add_argument("--geometry", required=True)
+    s.add_argument("--name", default="los")
+    s.add_argument("--splits", nargs="+", default=["train", "validation", "test"])
+    s.add_argument("--workers", type=int, default=1)
+    args = parser.parse_args(argv)
+    write_store(args.store, args.geometry, args.name, splits=args.splits, workers=args.workers)
+
+
+if __name__ == "__main__":
+    main()

@@ -61,6 +61,18 @@ event_source_options:
   and `phi`): RESUM_FLEX maps the view's phi columns one by one into the stream units without
   checking their meaning. `tests/test_configs.py` checks every stream config in `configs/`.
 
+## Extra columns
+
+`event_source_options.extra_columns: <name>` (with `in_memory: true`) appends precomputed
+per-photon columns from a sidecar file next to every shard (`<shard>.<name>.npy` and `.json`,
+e.g. the line-of-sight columns, `docs/line-of-sight.md`) after the (transformed) record
+columns, before the label bits, in `batches()`, `load()`, `normalization()` and `columns`.
+In memory a row is then [x, y, z, px, py, pz, extras, label], so blocks and permutations are
+unchanged. The normalization comes from the sample of the first photons of every train shard
+(as with a transform), extras included. Missing sidecars, a photon count or column list that
+differs from the shard, or sidecars from different geometries are errors; `dim_phi` counts
+the extra columns.
+
 ## Training and evaluation
 
 `configs/photon_<volume>/field_*.yaml` are RESUM_FLEX stream configs (`core.surrogates stream`,

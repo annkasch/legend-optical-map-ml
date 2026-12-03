@@ -89,6 +89,8 @@ On `$PSCRATCH` (`/pscratch/sd/a/aschuetz/genesis-remage/`; purge policy, data ca
   selection or tuning on it. Campaign folder (config, `photons.lh5`, `chunks.csv`) on CFS in
   `genesis-remage/campaigns/`, its outputs on `$PSCRATCH`. Build:
   `python -m legend_optical_map_ml.repeat_photons build <campaign> <out>`.
+  Geometry near the box for the line-of-sight inputs: `geometry_near_box.json` in the same
+  folder (`scripts/extract_geometry.py` from `l1000.gdml`; `docs/line-of-sight.md`).
 
 ## Older by-primaries layout
 
