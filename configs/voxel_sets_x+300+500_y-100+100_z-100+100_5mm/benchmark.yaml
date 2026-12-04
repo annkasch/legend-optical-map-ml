@@ -15,6 +15,10 @@ models:
   kind: event_model
   run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_theta_absolute_lr3e-3/v2/seed0
   note: LF2 + HF train (mlp_bll.theta_absolute.lr3e-3.yaml), the box configuration.
+- label: MLP + BLL lr3e-3 + line of sight
+  kind: event_model
+  run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_theta_absolute_los_lr3e-3/v1/seed0
+  note: As MLP + BLL lr3e-3 on the view theta_absolute_los (+ 9 line-of-sight columns, docs/line-of-sight.md).
 - label: MLP + BLL LF1 lr3e-3
   kind: event_model
   run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0
@@ -43,3 +47,7 @@ models:
   kind: event_model
   run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_f0p5_cos_lr3e-3_p40_b16384/v1/seed0
   note: Neural field on the photon store, Fourier encoding up to frequency 0.5 (best Fourier field).
+- label: Field raw + raw + line of sight
+  kind: event_model
+  run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384_los/v1/seed0
+  note: Field raw + raw with the 9 line-of-sight columns (store sidecars); scored on the view theta_absolute_los.
