@@ -103,7 +103,9 @@ ENCODING_VARIANTS = sorted((ROOT / "configs" / FOLDERS[0]).glob("field_*.*.yaml"
 ENCODING_VARIANTS = [p for p in ENCODING_VARIANTS if not p.name.startswith("field_f2.")]
 # `_los` (last part) = the twin without it plus the line-of-sight columns (docs/line-of-sight.md)
 LOS_VARIANTS = [p for p in ENCODING_VARIANTS if p.stem.endswith("_los")]
-ENCODING_VARIANTS = [p for p in ENCODING_VARIANTS if p not in LOS_VARIANTS]
+# `_los_mesh` = its `_los` twin with the columns of the mesh geometry (options E1)
+MESH_VARIANTS = [p for p in ENCODING_VARIANTS if p.stem.endswith("_los_mesh")]
+ENCODING_VARIANTS = [p for p in ENCODING_VARIANTS if p not in LOS_VARIANTS + MESH_VARIANTS]
 LOS_ALLOWED = {  # what a line-of-sight run may change against its twin
     ("event_source_options",), ("dim_phi",), ("dim_theta",), ("data_provider",),
     ("data_directory",), ("data_config",), ("evaluation",), ("history_design_points",),
@@ -155,6 +157,31 @@ def test_line_of_sight_variant_differs_from_its_twin_only_in_the_inputs(path):
     assert config.event_source_options.get("transform") is None
     assert feature_info(view)["phi"]["names"] == [*raw, *COLUMNS]
     assert len(raw) + len(COLUMNS) == config.dim_phi
+
+
+def test_mesh_variants_exist():
+    assert {p.name for p in MESH_VARIANTS} >= {"field_raw_mom.cos_lr3e-3_p40_b16384_los_mesh.yaml"}
+
+
+@pytest.mark.parametrize("path", MESH_VARIANTS, ids=lambda p: p.name)
+def test_mesh_variant_differs_from_its_los_twin_only_in_the_columns(path):
+    """field_<enc>.<parts>_los_mesh.yaml = its _los twin with extra_columns: los_mesh, the
+    sidecars of the mesh geometry (one column more: pen), and its own run."""
+    from legend_optical_map_ml.line_of_sight import COLUMNS, column_names
+
+    config = _load(path)
+    twin = _load(path.with_name(path.name.replace("_los_mesh.yaml", "_los.yaml")))
+    changed = _changed(twin.model_dump(mode="json"), config.model_dump(mode="json"))
+    assert set(changed) == {("event_source_options", "extra_columns"), ("dim_phi",),
+                            ("output_directory",)}, changed
+    assert config.event_source_options["extra_columns"] == "los_mesh"
+    geometry = ROOT / "outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_box_mesh.json"
+    if geometry.is_file():  # outputs are not in the repository
+        names, _ = column_names(geometry)
+        assert len(names) == len(COLUMNS) + 1
+    assert config.dim_phi == twin.dim_phi + 1
+    name = path.name.removeprefix("field_").removesuffix(".yaml").replace(".", "_")
+    assert config.output_directory.parts[-3:] == (f"field_{name}", "v1", "seed0")
 
 
 def test_encoding_variants_exist():
