@@ -4,22 +4,26 @@ Geometry: a JSON file from ``scripts/extract_geometry.py`` (mm, world frame = ph
 ``fibres`` [x, y, z_bottom, z_top] (vertical TPB fibres, grouped into shrouds around the
 strings), ``crystals`` (HPGe as vertical cylinders: x, y, z0, z1, r) and ``solids`` (other
 string parts as axis-aligned bounding boxes; the re-entrance tube is used as the outer wall
-of radius ``r_wall`` about the z axis, not as a box).
+of radius ``r_wall`` about the z axis, not as a box). A file with ``meshes`` (``extract_geometry.py
+--meshes``) also names an npz of the solids' world-frame triangles: rays are then traced against
+the exact shapes (boxes only preselect), and PEN parts (wavelength shifting in the simulation)
+are their own class ``pen``, so such a geometry has 10 columns (``Geometry.columns``).
 
 The ray from the vertex along the momentum is traced to the first of: a fibre (a shroud is a
 cylinder of fibres; a ray crossing it in a gap between fibres goes on), a crystal, a solid,
 the wall. Columns per photon (``COLUMNS``):
 
-- ``los_fibre_near`` / ``los_fibre_other`` / ``los_ge`` / ``los_solid`` / ``los_wall``:
-  one-hot class of the first hit; ``near`` = the shroud whose axis is nearest the vertex;
+- ``los_fibre_near`` / ``los_fibre_other`` / ``los_ge`` / ``los_solid`` (/ ``los_pen`` with
+  meshes) / ``los_wall``: one-hot class of the first hit; ``near`` = the shroud whose axis is
+  nearest the vertex;
 - ``los_distance``: distance to the first hit (m, at most ``MAX_DISTANCE``);
 - ``los_fibre_distance``: distance to the first fibre hit (m, ``MAX_DISTANCE`` if none);
 - ``los_axis_distance``: distance of the vertex from the nearest string axis (m);
 - ``los_axis_cos``: cosine between the horizontal direction and the outward radial vector
   from that axis (0 for a vertical ray or a vertex on the axis).
 
-Approximations: straight rays (no scattering or reflection), solids as bounding boxes,
-crystals as plain cylinders, only the parts in the geometry file.
+Approximations: straight rays (no scattering or reflection), solids as bounding boxes (or
+their GDML meshes), crystals as plain cylinders, only the parts in the geometry file.
 
 Stores: ``write_store`` computes the columns for every shard of a photon store into a sidecar
 ``<shard>.<name>.npy`` (float32 [N, 9]) with ``<shard>.<name>.json`` (columns, units,
@@ -53,14 +57,25 @@ import numpy as np
 from legend_optical_map_ml.photon_store import load_manifest, shards
 from legend_optical_map_ml.provenance import code_block
 
-CLASSES = ("fibre_near", "fibre_other", "ge", "solid", "wall")
-COLUMNS = (*(f"los_{c}" for c in CLASSES), "los_distance", "los_fibre_distance",
-           "los_axis_distance", "los_axis_cos")
-UNITS = ("1",) * len(CLASSES) + ("m", "m", "m", "1")
+CLASSES = ("fibre_near", "fibre_other", "ge", "solid", "wall")  # box geometry
+MESH_CLASSES = ("fibre_near", "fibre_other", "ge", "solid", "pen", "wall")  # with meshes
+PEN_MATERIALS = {"pen"}
+
+
+def class_columns(classes) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(column names, units) for the first-hit classes ``classes``."""
+    names = (*(f"los_{c}" for c in classes), "los_distance", "los_fibre_distance",
+             "los_axis_distance", "los_axis_cos")
+    return names, ("1",) * len(classes) + ("m", "m", "m", "1")
+
+
+COLUMNS, UNITS = class_columns(CLASSES)  # columns of a geometry without meshes
 MAX_DISTANCE = 3.0  # m
 SHROUD_RADIUS_MAX = 80.0  # mm: fibres within this distance of a string axis form its shroud
 CHUNK = 1000  # photons per vectorized step (memory ~ CHUNK x solids)
 TASK_PHOTONS = 100_000
+PAIRS = 200_000  # ray-triangle pairs per vectorized mesh test (memory ~ 30 doubles each)
+EPS = 1e-9  # mm
 INF = np.inf
 
 
@@ -93,9 +108,30 @@ class Geometry:
         self.hi = np.array([s["hi"] for s in boxes], dtype=float).reshape(-1, 3)
         self.r_wall = (float(min((t["hi"][0] - t["lo"][0]) / 2 for t in tube)) if tube
                        else float(g.get("r_wall", 1000.0)))
+        self.meshes = None  # per box: (v0, e1, e2) [T, 3] each, mm
+        if "meshes" in g:
+            self.meshes, self.pen = self._load_meshes(g, boxes)
+        self.classes = MESH_CLASSES if self.meshes is not None else CLASSES
+        self.columns, self.units = class_columns(self.classes)
         # Region the file covers (extract_geometry.py): x-y radius about centre, z range (mm).
         self.region = ((np.asarray(g["center"], dtype=float), float(g["radius"]),
                         tuple(g["z_range"])) if "center" in g else None)
+
+    def _load_meshes(self, g, boxes):
+        path = self.path.parent / g["meshes"]["file"]
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != g["meshes"]["sha256"]:
+            raise ValueError(f"{path} does not match the sha256 recorded in {self.path}")
+        with np.load(path) as arrays:
+            triangles, offsets = arrays["triangles"].astype(float), arrays["offsets"]
+        if len(offsets) != len(g["solids"]) + 1:
+            raise ValueError(f"{path}: offsets do not match the solids of {self.path}")
+        meshes = []
+        for i, s in enumerate(g["solids"]):
+            if "reentrance" not in s["name"]:  # the same selection as ``boxes``
+                tri = triangles[offsets[i] : offsets[i + 1]]
+                meshes.append((tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))
+        return meshes, np.array([s.get("material") in PEN_MATERIALS for s in boxes], bool)
 
     def outside(self, p) -> np.ndarray:
         """Vertices p [M, 3] (mm) outside the region the geometry file covers."""
@@ -151,9 +187,8 @@ class Geometry:
                 best = np.where(cap & (t < best), t, best)
         return best
 
-    def _solids(self, p, u):
-        if not len(self.lo):
-            return np.full(len(p), INF)
+    def _boxes(self, p, u):
+        """Entry and exit distances [M, S] of each ray through each box (empty: tmax < tmin)."""
         with np.errstate(divide="ignore", invalid="ignore"):
             inv = 1 / u
             t1 = (self.lo[None] - p[:, None]) * inv[:, None]
@@ -164,9 +199,51 @@ class Geometry:
             outside = (u[:, None] == 0) & beside
             low = np.where(u[:, None] == 0, -INF, low)
             high = np.where(u[:, None] == 0, np.where(outside, -INF, INF), high)
-        tmin, tmax = low.max(2), high.min(2)
-        t = np.where((tmax >= tmin) & (tmin > 0), tmin, INF)
-        return t.min(1)
+        return low.max(2), high.min(2)
+
+    def _solids(self, p, u):
+        """Distance to the first solid: [M] (boxes), or (other solids, PEN) [M] each (meshes)."""
+        if not len(self.lo):
+            return np.full(len(p), INF) if self.meshes is None else (np.full(len(p), INF),) * 2
+        tmin, tmax = self._boxes(p, u)
+        if self.meshes is None:
+            return np.where((tmax >= tmin) & (tmin > 0), tmin, INF).min(1)
+        # Exact shapes: test the triangles of every box the ray passes through (also from
+        # inside the box), nearest boxes first, skipping boxes beyond the best hit so far.
+        enter = np.where((tmax >= tmin) & (tmax > 0), np.maximum(tmin, 0.0), INF)
+        best, pen = np.full(len(p), INF), np.zeros(len(p), bool)
+        candidates = np.flatnonzero(np.isfinite(enter).any(0))
+        for s in candidates[np.argsort(np.nanmin(enter[:, candidates], 0))]:
+            rays = np.flatnonzero(enter[:, s] < best)
+            if not len(rays):
+                continue
+            t = self._triangles(p[rays], u[rays], *self.meshes[s])
+            better = t < best[rays]
+            best[rays[better]] = t[better]
+            pen[rays[better]] = self.pen[s]
+        return np.where(pen, INF, best), np.where(pen, best, INF)
+
+    @staticmethod
+    def _triangles(p, u, v0, e1, e2):
+        """Nearest hit t > 0 of rays [r, 3] on triangles (Möller-Trumbore), INF if none."""
+        out = np.full(len(p), INF)
+        if not len(v0):
+            return out
+        step = max(1, PAIRS // len(v0))
+        for a in range(0, len(p), step):
+            ps, us = p[a : a + step, None], u[a : a + step, None]  # [r, 1, 3]
+            h = np.cross(us, e2)  # [r, T, 3]
+            det = (e1 * h).sum(-1)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                inv = 1.0 / det
+                s = ps - v0
+                bu = (s * h).sum(-1) * inv
+                q = np.cross(s, e1)
+                bv = (us * q).sum(-1) * inv
+                t = (e2 * q).sum(-1) * inv
+                hit = (np.abs(det) > 1e-12) & (bu >= 0) & (bv >= 0) & (bu + bv <= 1) & (t > EPS)
+            out[a : a + step] = np.where(hit, t, INF).min(1)
+        return out
 
     def _wall(self, p, u):
         return np.nan_to_num(self._circle(p, u, np.zeros(2), self.r_wall)[1], nan=INF)
@@ -178,7 +255,8 @@ class Geometry:
         return i, d[np.arange(len(p)), i]
 
     def trace(self, p, u):
-        """Per photon: first-hit class (CLASSES index), distances to it and to the first fibre."""
+        """Per photon: first-hit class (index into ``classes``), distances to it and to the
+        first fibre."""
         out = np.zeros((len(p), 3))
         shroud_of_axis = {tuple(a): i for i, (a, *_) in enumerate(self.shrouds)}
         for s in range(0, len(p), CHUNK):
@@ -186,11 +264,15 @@ class Geometry:
             axis, _ = self.nearest_axis(ps)
             near = np.array([shroud_of_axis.get(tuple(self.axes[a]), -1) for a in axis])
             tf, is_near = self._fibres(ps, us, near)
+            solids = self._solids(ps, us)
             d = np.stack([np.where(is_near, tf, INF), np.where(is_near, INF, tf),
-                          self._crystals(ps, us), self._solids(ps, us), self._wall(ps, us)], 1)
+                          self._crystals(ps, us),
+                          *(solids if self.meshes is not None else (solids,)),
+                          self._wall(ps, us)], 1)
             cls = d.argmin(1)
             first = d[np.arange(len(cls)), cls]
-            cls = np.where(np.isinf(first), CLASSES.index("wall"), cls)  # meets nothing: escapes
+            wall = self.classes.index("wall")
+            cls = np.where(np.isinf(first), wall, cls)  # meets nothing: escapes
             out[s : s + CHUNK] = np.c_[cls, first, tf]
         return out
 
@@ -200,10 +282,22 @@ def load_geometry(path: str) -> Geometry:
     return Geometry(path)
 
 
+def geometry_of(geometry: Geometry | str | Path) -> Geometry:
+    if isinstance(geometry, Geometry):
+        return geometry
+    return load_geometry(str(Path(geometry).resolve()))
+
+
+def column_names(geometry: Geometry | str | Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(names, units) of the columns of a geometry file: 9 with boxes, 10 with meshes."""
+    g = geometry_of(geometry)
+    return g.columns, g.units
+
+
 def columns(positions, momenta, geometry: Geometry | str | Path) -> np.ndarray:
-    """Line-of-sight columns float32 [N, 9] for vertices (m) and momenta (any length)."""
-    if not isinstance(geometry, Geometry):
-        geometry = load_geometry(str(Path(geometry).resolve()))
+    """Line-of-sight columns float32 [N, K] (``column_names``) for vertices (m) and momenta
+    (any length)."""
+    geometry = geometry_of(geometry)
     p = np.asarray(positions, dtype=float) * 1e3
     m = np.asarray(momenta, dtype=float)
     norm = np.linalg.norm(m, axis=1, keepdims=True)
@@ -219,7 +313,7 @@ def columns(positions, momenta, geometry: Geometry | str | Path) -> np.ndarray:
     with np.errstate(invalid="ignore", divide="ignore"):
         cos = (radial * u[:, :2]).sum(1) / (rho * horizontal)
     cos = np.where((rho > 0) & (horizontal > 0), cos, 0.0)
-    onehot = np.eye(len(CLASSES))[tr[:, 0].astype(int)]
+    onehot = np.eye(len(geometry.classes))[tr[:, 0].astype(int)]
     cap = MAX_DISTANCE * 1e3
     return np.column_stack([onehot, np.minimum(tr[:, 1], cap) / 1e3,
                             np.minimum(tr[:, 2], cap) / 1e3, rho / 1e3, cos]).astype(np.float32)
@@ -250,7 +344,7 @@ def parallel_columns(positions, momenta, geometry_path, workers: int | None = No
 
 
 def cache_paths(cache, shard: int, name: str) -> tuple[Path, Path]:
-    """Columns [n_events of the shard, 9] and metadata of event-cache shard ``shard``."""
+    """Columns [n_events of the shard, K] and metadata of event-cache shard ``shard``."""
     folder = Path(cache.directory) / "line_of_sight" / name
     return folder / f"{cache.shards[shard]}.npy", folder / f"{cache.shards[shard]}.json"
 
@@ -295,7 +389,8 @@ def write_cache(cache, rows, geometry_path, name: str = "los", *, workers: int =
                 if shard not in arrays:
                     n = len(cache.shard(shard, "events"))
                     arrays[shard] = (np.array(values) if values is not None else
-                                     np.full((n, len(COLUMNS)), np.nan, dtype=np.float32))
+                                     np.full((n, len(geometry.columns)), np.nan,
+                                             dtype=np.float32))
         del values
     groups, group, events = [], [], 0
     for r in todo:  # tasks of about TASK_PHOTONS events, whole files
@@ -324,7 +419,8 @@ def write_cache(cache, rows, geometry_path, name: str = "los", *, workers: int =
         np.save(temporary, values)
         temporary.replace(npy)
         meta_path.write_text(json.dumps(dict(
-            name=name, columns=list(COLUMNS), units=list(UNITS), n_events=len(values),
+            name=name, columns=list(geometry.columns), units=list(geometry.units),
+            n_events=len(values),
             shard=cache.shards[shard], geometry=str(geometry_path),
             geometry_sha256=geometry.sha256, max_distance_m=MAX_DISTANCE, code=code_block(),
         ), indent=1))
@@ -332,11 +428,12 @@ def write_cache(cache, rows, geometry_path, name: str = "los", *, workers: int =
 
 
 def cached_columns(cache, rows, name: str, geometry_path) -> np.ndarray:
-    """Columns float32 [E, 9] of the events of event-cache ``rows``, concatenated in order.
+    """Columns float32 [E, K] of the events of event-cache ``rows``, concatenated in order.
 
     Missing columns or columns of another geometry are errors.
     """
-    sha = load_geometry(str(Path(geometry_path).resolve())).sha256
+    geometry = load_geometry(str(Path(geometry_path).resolve()))
+    sha = geometry.sha256
     index, parts, checked = cache.index, [], {}
     for r in rows:
         shard, first, n = (int(index[k][r]) for k in ("shard", "first", "n_events"))
@@ -354,7 +451,8 @@ def cached_columns(cache, rows, name: str, geometry_path) -> np.ndarray:
             raise ValueError(f"No '{name}' line-of-sight columns for {cache.path(r)} "
                              "(python -m legend_optical_map_ml.line_of_sight cache ...)")
         parts.append(values)
-    return np.concatenate(parts) if parts else np.empty((0, len(COLUMNS)), np.float32)
+    return (np.concatenate(parts) if parts
+            else np.empty((0, len(geometry.columns)), np.float32))
 
 
 def sidecar_paths(store: Path, shard: dict, name: str) -> tuple[Path, Path]:
@@ -381,7 +479,7 @@ def write_store(store: str | Path, geometry_path: str | Path, name: str = "los",
         for shard in shards(manifest, split):
             n = shard["n_photons"]
             records = store / shard["records"]
-            out = np.empty((n, len(COLUMNS)), dtype=np.float32)
+            out = np.empty((n, len(geometry.columns)), dtype=np.float32)
             tasks = [(str(records), a, min(a + TASK_PHOTONS, n), str(geometry_path))
                      for a in range(0, n, TASK_PHOTONS)]
             if workers > 1:
@@ -394,7 +492,8 @@ def write_store(store: str | Path, geometry_path: str | Path, name: str = "los",
             npy, meta = sidecar_paths(store, shard, name)
             np.save(npy, out)
             meta.write_text(json.dumps(dict(
-                name=name, columns=list(COLUMNS), units=list(UNITS), n_photons=n,
+                name=name, columns=list(geometry.columns), units=list(geometry.units),
+                n_photons=n,
                 shard=shard["shard"], split=split, records=shard["records"],
                 geometry=str(geometry_path), geometry_sha256=geometry.sha256,
                 max_distance_m=MAX_DISTANCE, code=code_block(),

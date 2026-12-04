@@ -1,5 +1,6 @@
 """Line-of-sight columns on a hand-made geometry, store sidecars and the loader's extra columns."""
 
+import hashlib
 import json
 
 import numpy as np
@@ -8,7 +9,9 @@ import pytest
 from legend_optical_map_ml.line_of_sight import (
     CLASSES,
     COLUMNS,
+    MESH_CLASSES,
     Geometry,
+    column_names,
     columns,
     read_sidecar,
     sidecar_paths,
@@ -44,6 +47,34 @@ def geometry_file(tmp_path):
     path = tmp_path / "geometry.json"
     path.write_text(json.dumps(geo))
     return path
+
+
+def mesh_geometry_file(tmp_path, *, sha=None, extra_offset=False):
+    """geometry_file + two solids with exact shapes (``meshes``):
+    - "cable" (copper): box x 800..900, y -50..50, z -50..50, but its mesh is only the half
+      plate x = 850, y 0..50, z -50..50;
+    - "plate" (PEN): horizontal plate z = 200.5 over x 800..900, y -50..50 (box z 200..201).
+    The other solids have no triangles."""
+    geo = json.loads(geometry_file(tmp_path).read_text())
+    geo["solids"] += [
+        dict(name="cable", material="metal_copper", lo=[800, -50, -50], hi=[900, 50, 50]),
+        dict(name="plate", material="pen", lo=[800, -50, 200], hi=[900, 50, 201]),
+    ]
+    half = [[[850, 0, -50], [850, 50, -50], [850, 50, 50]],
+            [[850, 0, -50], [850, 50, 50], [850, 0, 50]]]
+    plate = [[[800, -50, 200.5], [900, -50, 200.5], [900, 50, 200.5]],
+             [[800, -50, 200.5], [900, 50, 200.5], [800, 50, 200.5]]]
+    triangles = np.array(half + plate, dtype=np.float32)
+    offsets = np.array([0, 0, 0, 2, 4] + ([4] if extra_offset else []), dtype=np.int64)
+    npz = tmp_path / "geometry_mesh.meshes.npz"
+    with npz.open("wb") as stream:
+        np.savez(stream, triangles=triangles, offsets=offsets)
+    geo["meshes"] = dict(file=npz.name, sha256=sha or hashlib.sha256(npz.read_bytes()).hexdigest())
+    box = tmp_path / "geometry_boxes.json"  # the same solids without meshes
+    box.write_text(json.dumps({k: v for k, v in geo.items() if k != "meshes"}))
+    path = tmp_path / "geometry_mesh.json"
+    path.write_text(json.dumps(geo))
+    return path, box
 
 
 def one(path, position_mm, direction):
@@ -88,6 +119,61 @@ def test_fibre_from_outside_and_other_shroud_class(tmp_path):
     assert row[COLUMNS.index("los_fibre_distance")] == pytest.approx(0.040, abs=1e-6)
     g = Geometry(path)
     assert len(g.shrouds) == 1 and g.r_wall == pytest.approx(1000)
+
+
+def test_meshes_trace_exact_shapes_and_pen_class(tmp_path):
+    mesh, box = mesh_geometry_file(tmp_path)
+    names, _ = column_names(mesh)
+    assert len(names) == 10 and names[:6] == tuple(f"los_{c}" for c in MESH_CLASSES)
+    assert column_names(box) == (COLUMNS, tuple(Geometry(box).units))
+
+    def hit(path, position, direction):
+        row = one(path, position, direction)
+        classes = Geometry(path).classes
+        return classes[int(np.argmax(row[: len(classes)]))], float(row[len(classes)])
+
+    wall = (np.sqrt(1000**2 - 25**2) - 780) / 1e3
+    # Through the cable's box beside its half plate: the box blocks, the exact shape does not.
+    assert hit(box, (780, -25, 0), (1, 0, 0)) == ("solid", pytest.approx(0.020))
+    assert hit(mesh, (780, -25, 0), (1, 0, 0)) == ("wall", pytest.approx(wall))
+    # Onto the half plate: a solid at its surface, not at the box face.
+    assert hit(mesh, (780, 25, 0), (1, 0, 0)) == ("solid", pytest.approx(0.070))
+    # From inside the box (the box test ignores it, the mesh is still in the way).
+    assert hit(box, (820, 25, 0), (1, 0, 0))[0] == "wall"
+    assert hit(mesh, (820, 25, 0), (1, 0, 0)) == ("solid", pytest.approx(0.030))
+    # The PEN plate is its own class with meshes, a plain solid with boxes.
+    assert hit(mesh, (870, 0, 100), (0, 0, 1)) == ("pen", pytest.approx(0.1005))
+    assert hit(box, (870, 0, 100), (0, 0, 1)) == ("solid", pytest.approx(0.100))
+    # Away from both: the same columns, one class column more.
+    a, b = one(box, (550, 0, 0), (1, 0, 0)), one(mesh, (550, 0, 0), (1, 0, 0))
+    np.testing.assert_array_equal(np.delete(b, MESH_CLASSES.index("pen")), a)
+
+
+def test_mesh_file_must_match_the_geometry(tmp_path):
+    with pytest.raises(ValueError, match="sha256"):
+        Geometry(mesh_geometry_file(tmp_path, sha="0" * 64)[0])
+    with pytest.raises(ValueError, match="offsets"):
+        Geometry(mesh_geometry_file(tmp_path, extra_offset=True)[0])
+
+
+def test_mesh_geometry_columns_reach_sidecars_and_views(tmp_path):
+    from legend_optical_map_ml.features import feature_info
+
+    for i in range(12):
+        chunk(tmp_path / "box" / "results", i)
+    config = store_config(tmp_path)
+    build(config, workers=1)
+    mesh, _ = mesh_geometry_file(tmp_path)
+    write_store(config.store, mesh, "los_mesh", workers=1)
+    names, _ = column_names(mesh)
+    shard = shards(load_manifest(config.store), "train")[0]
+    values, meta = read_sidecar(config.store, shard, "los_mesh")
+    assert meta["columns"] == list(names) and values.shape[1] == 10
+    stream = PhotonStream(config.store, "train", in_memory=True, extra_columns="los_mesh")
+    assert stream.columns[0] == ["x", "y", "z", "px", "py", "pz", *names]
+    _, both = los_views(tmp_path, mesh)
+    assert feature_info(both.view_configs()["los"])["phi"]["names"] == [
+        "x", "y", "z", "px", "py", "pz", *names]
 
 
 @pytest.fixture

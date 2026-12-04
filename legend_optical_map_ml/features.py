@@ -142,7 +142,8 @@ def phi_features(positions, momenta, centers, config: OpticalDataConfig, *, line
 
     positions, momenta: [E, 3] vertex (m) and momentum (MeV); centers: [E, 3] center of
     each event's voxel. Computed in float64 whatever the input precision. With
-    ``phi.line_of_sight`` the 9 line-of-sight columns come last: ``line_of_sight`` [E, 9]
+    ``phi.line_of_sight`` the line-of-sight columns come last (9, or 10 for a geometry with
+    meshes): ``line_of_sight`` [E, K]
     (cached columns of these events) or, if None, traced in ``workers`` processes.
     """
     return event_features(positions, momenta, centers, config.phi, config.theta.cylindrical,
@@ -190,16 +191,18 @@ def event_features(positions, momenta, centers, phi: PhiConfig, angles: Cylindri
     if phi.line_of_sight is not None:
         from legend_optical_map_ml import line_of_sight as los
 
+        names, units = los.column_names(phi.line_of_sight.geometry)
         if line_of_sight is None:
             positions = np.asarray(positions, dtype=float)
             line_of_sight = (los.parallel_columns(positions, momenta, phi.line_of_sight.geometry,
                                                   workers) if len(positions)
-                             else np.zeros((0, len(los.COLUMNS))))
-        if len(line_of_sight) != len(parts[0]):
-            raise ValueError("line-of-sight columns do not match the events")
-        parts.append(np.asarray(line_of_sight, dtype=float))
-        pn.extend(los.COLUMNS)
-        pu.extend(los.UNITS)
+                             else np.zeros((0, len(names))))
+        line_of_sight = np.asarray(line_of_sight, dtype=float)
+        if line_of_sight.shape != (len(parts[0]), len(names)):
+            raise ValueError("line-of-sight columns do not match the events or the geometry")
+        parts.append(line_of_sight)
+        pn.extend(names)
+        pu.extend(units)
     return (np.concatenate(parts, axis=1) if parts else None), pn, pu
 
 

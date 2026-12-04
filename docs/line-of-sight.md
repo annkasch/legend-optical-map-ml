@@ -18,15 +18,26 @@ a radius of a region:
 - `crystals`: HPGe crystals as vertical cylinders (`x, y, z0, z1, r`); their axes are the
   string axes;
 - `solids`: other string and fibre-module parts (copper, ultem, PEN, silica) as axis-aligned
-  bounding boxes; the re-entrance tube is the outer wall (cylinder about z), not a box.
+  bounding boxes; the re-entrance tube is the outer wall (cylinder about z), not a box;
+- `meshes` (only with `--meshes`): file name and sha256 of `<out stem>.meshes.npz`, the exact
+  shapes of the solids as world-frame triangles (`triangles` float32 [T, 3, 3] mm, `offsets`
+  [S + 1] per entry of `solids`; the tube has none).
+
+With meshes, rays are traced against the triangles (the boxes only preselect, also when the
+vertex lies inside a box) and PEN parts get their own class `pen`: PEN shifts the wavelength in
+the simulation, so light that hits it is partly re-emitted. Such a geometry has 10 columns
+(`column_names(geometry)`); one without meshes keeps the 9 below, unchanged.
 
 Box campaign: `outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_box.json`
-(`l1000.gdml`, centre (400, 0) mm, radius 700 mm, z ±1500 mm).
+(`l1000.gdml`, centre (400, 0) mm, radius 700 mm, z ±1500 mm); with meshes
+`geometry_near_box_mesh.json` + `geometry_near_box_mesh.meshes.npz` (same parts, 1.13M
+triangles, 41 MB). On the 5000 repeated photons, 83 % of the rays that met a box meet no opaque solid
+with the exact shapes (fibre 38 %, wall 26 %, Ge 11 %; PEN 8 %, still opaque solid 17 %).
 
 ## Columns
 
 `legend_optical_map_ml/line_of_sight.py: columns(positions_m, momenta, geometry)` → float32
-[N, 9]:
+[N, 9] (boxes) or [N, 10] (meshes: `los_pen` after `los_solid`):
 
 | Column | Meaning |
 |---|---|
@@ -38,8 +49,8 @@ Box campaign: `outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_bo
 
 Approximations: straight rays (no Rayleigh scattering, reflection or re-emission), non-Ge
 parts as bounding boxes (overstates thin or slanted parts such as cables and closes the SiPM
-rings), crystals without borehole, groove or tapers, only the parts in the file. Speed about
-1200 photons per second per core.
+rings; exact with meshes), crystals without borehole, groove or tapers, only the parts in the
+file. Speed about 1000 photons per second per core with boxes, 700 with meshes.
 
 ## Photon store sidecars
 
