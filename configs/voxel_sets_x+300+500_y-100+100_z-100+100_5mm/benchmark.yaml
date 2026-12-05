@@ -19,6 +19,10 @@ models:
   kind: event_model
   run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_theta_absolute_los_lr3e-3/v1/seed0
   note: As MLP + BLL lr3e-3 on the view theta_absolute_los (+ 9 line-of-sight columns, docs/line-of-sight.md).
+- label: MLP + BLL lr3e-3 + line of sight, exact shapes
+  kind: event_model
+  run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_theta_absolute_los_mesh_lr3e-3/v1/seed0
+  note: As MLP + BLL lr3e-3 on the view theta_absolute_los_mesh (10 line-of-sight columns, solids as GDML meshes, PEN class).
 - label: MLP + BLL LF1 lr3e-3
   kind: event_model
   run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0
@@ -51,3 +55,7 @@ models:
   kind: event_model
   run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384_los/v1/seed0
   note: Field raw + raw with the 9 line-of-sight columns (store sidecars); scored on the view theta_absolute_los.
+- label: Field raw + raw + line of sight, exact shapes
+  kind: event_model
+  run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384_los_mesh/v1/seed0
+  note: Field raw + raw with the 10 exact-shape line-of-sight columns (store sidecars los_mesh); scored on the view theta_absolute_los_mesh.
