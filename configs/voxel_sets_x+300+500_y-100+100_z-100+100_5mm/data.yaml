@@ -81,3 +81,18 @@ views:
       line_of_sight:
         name: los
         geometry: ../../outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_box.json
+  theta_absolute_los_mesh:   # theta_absolute_los with the exact-shape geometry (options E1 step 6,
+    # 2026-12-04): 10 columns (solids traced against their GDML triangles, PEN its own class);
+    # MLP + BLL mlp_bll.theta_absolute_los_mesh.lr3e-3.yaml and the scoring of the stream field
+    # photon_x+300+500_y-100+100_z-100+100/score.field_raw_mom.cos_lr3e-3_p40_b16384_los_mesh.yaml
+    # (same geometry file as its store sidecars los_mesh). Needs the event-cache columns first
+    # (scripts/slurm/line_of_sight.sbatch cache VIEW_DIR GEOMETRY los_mesh).
+    phi:
+      vertex:
+        representation: absolute
+        coordinates: cartesian
+      momentum:
+        representation: components
+      line_of_sight:
+        name: los_mesh
+        geometry: ../../outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_box_mesh.json

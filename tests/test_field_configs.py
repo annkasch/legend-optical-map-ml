@@ -182,6 +182,21 @@ def test_mesh_variant_differs_from_its_los_twin_only_in_the_columns(path):
     assert config.dim_phi == twin.dim_phi + 1
     name = path.name.removeprefix("field_").removesuffix(".yaml").replace(".", "_")
     assert config.output_directory.parts[-3:] == (f"field_{name}", "v1", "seed0")
+    # score config: the _los twin's, on the view theta_absolute_los_mesh (same geometry file)
+    from schemas.surrogates import load_score_config
+
+    from legend_optical_map_ml.config import load_optical_config
+
+    score = load_score_config(path.parent / f"score.{path.name}")
+    base = load_score_config(path.parent / f"score.{path.name.replace('_los_mesh', '_los')}")
+    assert score.run == config.output_directory
+    assert score.output_directory == config.output_directory / "score_rate_validation_hf"
+    a, b = score.model_dump(mode="json"), base.model_dump(mode="json")
+    assert {k for k in a if a[k] != b[k]} == {"run", "output_directory", "data_directory"}
+    voxel = ROOT / "configs" / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
+    view = load_optical_config(voxel / "data.yaml").view_configs()["theta_absolute_los_mesh"]
+    assert score.data_directory == view.output_directory
+    assert view.phi.line_of_sight.geometry.name == "geometry_near_box_mesh.json"
 
 
 def test_encoding_variants_exist():

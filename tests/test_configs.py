@@ -247,6 +247,42 @@ def test_line_of_sight_view_and_its_mlp_bll_twin():
     assert {k for k in a if a[k] != b[k]} == {"run", "output_directory"}
 
 
+def test_mesh_line_of_sight_view_and_its_mlp_bll_twin():
+    """View theta_absolute_los_mesh = theta_absolute_los with the mesh geometry (10 columns);
+    mlp_bll.theta_absolute_los_mesh.lr3e-3 = the _los twin on that view (options E1 step 6);
+    its score config as the twin's."""
+    from schemas.surrogates import load_score_config, load_surrogate_config
+
+    from legend_optical_map_ml.config import load_optical_config
+    from legend_optical_map_ml.features import feature_info
+    from legend_optical_map_ml.line_of_sight import column_names
+
+    folder = CONFIGS / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
+    views = load_optical_config(folder / "data.yaml").view_configs()
+    mesh, los = views["theta_absolute_los_mesh"], views["theta_absolute_los"]
+    sight = mesh.phi.line_of_sight
+    assert sight.name == "los_mesh" and sight.geometry.name == "geometry_near_box_mesh.json"
+    assert sight.geometry.parent == los.phi.line_of_sight.geometry.parent
+    assert mesh.phi.model_copy(update={"line_of_sight": los.phi.line_of_sight}) == los.phi
+    if sight.geometry.is_file():  # outputs are not in the repository
+        names, _ = column_names(sight.geometry)
+        assert len(names) == 10
+        assert feature_info(mesh)["phi"]["names"] == ["x", "y", "z", "px", "py", "pz", *names]
+    base = load_surrogate_config(folder / "mlp_bll.theta_absolute_los.lr3e-3.yaml")
+    twin = load_surrogate_config(folder / "mlp_bll.theta_absolute_los_mesh.lr3e-3.yaml")
+    a, b = twin.model_dump(mode="json"), base.model_dump(mode="json")
+    assert {k for k in a if a[k] != b[k]} == {"data_directory", "output_directory"}
+    assert twin.data_directory == mesh.output_directory
+    assert twin.output_directory.parts[-3:] == (
+        "mlp_bll_theta_absolute_los_mesh_lr3e-3", "v1", "seed0")
+    score = load_score_config(folder / "score.mlp_bll.theta_absolute_los_mesh.lr3e-3.yaml")
+    old = load_score_config(folder / "score.mlp_bll.theta_absolute_los.lr3e-3.yaml")
+    assert score.run == twin.output_directory
+    assert score.output_directory == twin.output_directory / "score_rate_validation_hf"
+    a, b = score.model_dump(mode="json"), old.model_dump(mode="json")
+    assert {k for k in a if a[k] != b[k]} == {"run", "output_directory"}
+
+
 def test_resum_lf1_support_network_and_its_mfgp_pair():
     """mlp_bll.lf1.theta_absolute.lr3e-3.yaml + mfgp.mlp_bll_lf1.log(.hetnoise).yaml (RESuM S1)."""
     from schemas.surrogates import load_mfgp_config, load_score_config, load_surrogate_config

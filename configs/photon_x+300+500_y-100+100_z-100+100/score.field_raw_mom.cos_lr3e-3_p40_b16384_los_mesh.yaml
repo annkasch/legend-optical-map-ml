@@ -1,0 +1,15 @@
+# Benchmark score (options E1 step 6, 2026-12-04) of field_raw_mom.cos_lr3e-3_p40_b16384_los_mesh.yaml
+# (v1) on rate_validation/hf of voxel_sets_x+300+500_y-100+100_z-100+100_5mm, as
+# score.field_raw_mom.cos_lr3e-3_p40_b16384_los.yaml. The view theta_absolute_los_mesh builds the
+# same 16 columns as the run's store loader (x, y, z, px, py, pz + the 10 line-of-sight columns
+# of the same mesh geometry file); the field maps them into its stream units.
+#   sbatch scripts/slurm/train_surrogate.sbatch configs/photon_x+300+500_y-100+100_z-100+100/score.field_raw_mom.cos_lr3e-3_p40_b16384_los_mesh.yaml score
+run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384_los_mesh/v1/seed0
+checkpoints: [best]
+sets: [rate_validation/hf]
+donors: scored
+seed: 0
+threads: 16
+data_provider: legend_optical_map_ml.provider:OpticalDataset
+data_directory: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/data/views/theta_absolute_los_mesh
+output_directory: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384_los_mesh/v1/seed0/score_rate_validation_hf
