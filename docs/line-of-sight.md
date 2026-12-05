@@ -63,7 +63,9 @@ writes `<shard>.los.npy` (float32 [N, 9], same photon order as the shard) and `<
 shard; Slurm: `scripts/slurm/line_of_sight.sbatch`. The loader reads them with
 `event_source_options: {in_memory: true, extra_columns: los}` (`docs/photon-store.md`); the
 field then has `dim_phi: 15` and takes the 9 columns unencoded (RESUM_FLEX field: "all other
-phi columns enter unencoded").
+phi columns enter unencoded"). Box store: sidecars `los` (box geometry, 9 columns) and
+`los_mesh` (mesh geometry, 10 columns, `dim_phi: 16`); fields
+`field_raw_mom.cos_lr3e-3_p40_b16384_los.yaml` and `..._los_mesh.yaml`.
 
 A stream run with them has no voxel evaluation during training (selected on the store's
 validation photons); it is scored on a voxel view with the same columns (below) and on the
@@ -72,8 +74,8 @@ repeated-photon set.
 ## Voxel views
 
 A data view with `phi.line_of_sight: {name: los, geometry: GEOMETRY.json}` (absolute vertex;
-`docs/data-config.md`) appends the 9 columns after vertex and momentum, in the order of the
-store loader. They are computed once per cached file:
+`docs/data-config.md`) appends the 9 columns (10 with meshes) after vertex and momentum, in the
+order of the store loader. They are computed once per cached file:
 
 ```bash
 python -m legend_optical_map_ml.line_of_sight cache VIEW_DIR... --geometry GEOMETRY.json --name los --workers 32
@@ -91,4 +93,10 @@ Moved donor photons (score `donors`, `transfer_events`) get new absolute positio
 columns are traced again there, on all CPUs of the job (about 1200 photons per second per
 core; 5M photons ≈ 2 min on 32 cores).
 
-Box: view `theta_absolute_los` of `voxel_sets_x+300+500_y-100+100_z-100+100_5mm`.
+Box (`voxel_sets_x+300+500_y-100+100_z-100+100_5mm`): view `theta_absolute_los` (box geometry,
+event-cache columns `los`) and `theta_absolute_los_mesh` (mesh geometry, columns `los_mesh`),
+each with an MLP + BLL twin (`mlp_bll.theta_absolute_los[_mesh].lr3e-3.yaml`) and the score
+configs of the MLP and of the field with the same columns. Exact shapes raise the learned
+fraction on the repeated photons from 0.805 / 0.808 to 0.875 / 0.872 (MLP / field); the voxel
+NLL (`benchmark.yaml`) is unchanged within noise, the field with meshes predicts the rate
++5.5 % too high (2026-12-05).
