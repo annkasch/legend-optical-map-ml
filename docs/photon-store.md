@@ -98,9 +98,11 @@ momentum, stage; `dim_phi: 8`) and `..._los_mesh_stage.yaml` (`extra_columns: [l
 `dim_phi: 18`), selected on the store's validation photons, without voxel evaluation or score
 config.
 Result (v1, 2026-12-07, store validation, hit log loss): 33.54 mbit/photon for both, against
-41.66 (vertex + momentum) and 41.22 (+ los_mesh). On green photons the loss equals the entropy of
-a constant P(hit | green) = 1.76 %: vertex, direction and line of sight add nothing to it, so in
-the box all their information on the hit is in P(green | x).
+41.66 (vertex + momentum) and 41.22 (+ los_mesh); both use all inputs. On green photons the loss
+equals that of a constant P(hit | green) = 1.76 % (gain +0.001 ± 0.024 mbit per green photon):
+the 3688 validation hits do not resolve a dependence of P(hit | green) on vertex, direction or
+line of sight. The predicted spread within green photons (sd 1.3 % / 5 % of the mean) would gain
+only 0.002 / 0.03 mbit, so a variation of that size is below what this set can test.
 
 ## Training and evaluation
 
