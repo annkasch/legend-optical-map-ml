@@ -97,6 +97,13 @@ On `$PSCRATCH` (`/pscratch/sd/a/aschuetz/genesis-remage/`; purge policy, data ca
   `python -m legend_optical_map_ml.repeat_photons build <campaign> <out>`.
   Geometry near the box for the line-of-sight inputs: `geometry_near_box.json` in the same
   folder (`scripts/extract_geometry.py` from `l1000.gdml`; `docs/line-of-sight.md`).
+- PhotonPath rerun of the repeated photons (2026-12-07, genesis-remage
+  `campaigns/repeat_box_x+300+500_y-100+100_z-100+100_photon_path`, same macros, inputs and seeds
+  + PhotonPath output): results on
+  `/pscratch/sd/a/aschuetz/genesis-remage/repeat_box_x+300+500_y-100+100_z-100+100_photon_path/results`
+  (pscratch purge), identical hits; per photon and half of the repeats (even / odd) the counts of
+  green / blue repeats and their hits in `outputs/repeat_box_x+300+500_y-100+100_z-100+100/photon_path.npz`
+  (analysis script, not a module). Test set only, like the original.
 
 ## Older by-primaries layout
 

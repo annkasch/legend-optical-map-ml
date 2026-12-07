@@ -103,6 +103,10 @@ equals that of a constant P(hit | green) = 1.76 % (gain +0.001 ± 0.024 mbit per
 the 3688 validation hits do not resolve a dependence of P(hit | green) on vertex, direction or
 line of sight. The predicted spread within green photons (sd 1.3 % / 5 % of the mean) would gain
 only 0.002 / 0.03 mbit, so a variation of that size is below what this set can test.
+On the repeated photons rerun with PhotonPath (`docs/datasets.md`; 2000 repeats per photon)
+P(hit | green) is consistent with one constant (1.74 %, chi2 / dof 4775 / 4714), and q · (green
+fraction) has learned fraction 1.008: in the box the per-photon hit rate is the green fraction
+times a constant, so all that is left for a surrogate is P(green | x).
 
 ## Training and evaluation
 
