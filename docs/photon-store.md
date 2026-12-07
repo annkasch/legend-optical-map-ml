@@ -97,6 +97,10 @@ Fields with them (options E2): `field_raw_mom.cos_lr3e-3_p40_b16384_stage.yaml` 
 momentum, stage; `dim_phi: 8`) and `..._los_mesh_stage.yaml` (`extra_columns: [los_mesh, stage]`,
 `dim_phi: 18`), selected on the store's validation photons, without voxel evaluation or score
 config.
+Result (v1, 2026-12-07, store validation, hit log loss): 33.54 mbit/photon for both, against
+41.66 (vertex + momentum) and 41.22 (+ los_mesh). On green photons the loss equals the entropy of
+a constant P(hit | green) = 1.76 %: vertex, direction and line of sight add nothing to it, so in
+the box all their information on the hit is in P(green | x).
 
 ## Training and evaluation
 
