@@ -63,15 +63,16 @@ event_source_options:
 
 ## Extra columns
 
-`event_source_options.extra_columns: <name>` (with `in_memory: true`) appends precomputed
-per-photon columns from a sidecar file next to every shard (`<shard>.<name>.npy` and `.json`,
-e.g. the line-of-sight columns, `docs/line-of-sight.md`) after the (transformed) record
-columns, before the label bits, in `batches()`, `load()`, `normalization()` and `columns`.
+`event_source_options.extra_columns: <name>` or a list of names (with `in_memory: true`)
+appends precomputed per-photon columns from sidecar files next to every shard
+(`<shard>.<name>.npy` and `.json`, e.g. the line-of-sight columns, `docs/line-of-sight.md`, or
+`stage`, below; several sidecars in the order of the list, e.g. `[los_mesh, stage]`) after
+the (transformed) record columns, before the label bits, in `batches()`, `load()`, `normalization()` and `columns`.
 In memory a row is then [x, y, z, px, py, pz, extras, label], so blocks and permutations are
 unchanged. The normalization comes from the sample of the first photons of every train shard
 (as with a transform), extras included. Missing sidecars, a photon count or column list that
-differs from the shard, or sidecars from different geometries are errors; `dim_phi` counts
-the extra columns.
+differs from the shard, sidecars from different geometries, a name listed twice or a
+column name in two sidecars are errors; `dim_phi` counts the extra columns.
 
 Sidecars hold new per-photon columns while they are being chosen; once the inputs and targets
 are settled, the store is rewritten with them in its records (large-scale training).

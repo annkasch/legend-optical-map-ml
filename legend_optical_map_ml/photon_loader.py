@@ -36,8 +36,9 @@ overlap. ``in_memory`` keeps the rank's shards in RAM after the first read; smal
 A pass is deterministic for a given (seed, pass, rank, world size, device type), so
 ``batches(start_batch=k)`` resumes after a checkpoint without replaying earlier batches.
 
-Extra columns (``extra_columns``, e.g. ``los`` from ``line_of_sight.py``): precomputed
-per-photon columns in a sidecar file next to each shard (``<shard>.<name>.npy``). They are
+Extra columns (``extra_columns``, e.g. ``los`` from ``line_of_sight.py``, ``stage`` from
+``photon_path.py``; one name or a list): precomputed per-photon columns in sidecar files next
+to each shard (``<shard>.<name>.npy``), several sidecars in the order of the list. They are
 appended after the (transformed) record columns, before the label bits, in ``batches()``,
 ``load()``, ``normalization()`` and ``columns``. In memory the rows are [N, 7 + K] (x, y, z,
 px, py, pz, extras, label), so blocks, buffers and permutations stay as without them; needs
@@ -120,7 +121,7 @@ class PhotonStream:
         threads: int = 4,
         transform: dict | None = None,
         normalization_photons: int = NORMALIZATION_PHOTONS,
-        extra_columns: str | None = None,
+        extra_columns: str | list[str] | None = None,
     ):
         if not 0 <= rank < world_size:
             raise ValueError("rank must lie in [0, world_size)")
@@ -141,18 +142,25 @@ class PhotonStream:
         self.normalization_photons = normalization_photons
         self._normalization: dict[str, dict] = {}
         self.extra_columns = extra_columns
+        self._sidecars = [extra_columns] if isinstance(extra_columns, str) else \
+            list(extra_columns or [])
+        if len(set(self._sidecars)) != len(self._sidecars):
+            raise ValueError(f"extra_columns lists a sidecar twice: {self._sidecars}")
         self._extra_names: list[str] = []
         self._extra_units: list[str] = []
-        if extra_columns:
-            if not in_memory:
-                raise ValueError("extra_columns needs in_memory: true")
-            metas = [read_sidecar(self.store, s, extra_columns)[1]
+        if self._sidecars and not in_memory:
+            raise ValueError("extra_columns needs in_memory: true")
+        for name in self._sidecars:
+            metas = [read_sidecar(self.store, s, name)[1]
                      for s in self.shards + shards(self.manifest, "train")]
             if any(m["columns"] != metas[0]["columns"] for m in metas):
-                raise ValueError(f"'{extra_columns}' columns differ between shards")
+                raise ValueError(f"'{name}' columns differ between shards")
             if len({m.get("geometry_sha256") for m in metas}) > 1:
-                raise ValueError(f"'{extra_columns}' columns come from different geometries")
-            self._extra_names, self._extra_units = metas[0]["columns"], metas[0]["units"]
+                raise ValueError(f"'{name}' columns come from different geometries")
+            self._extra_names += metas[0]["columns"]
+            self._extra_units += metas[0]["units"]
+        if len(set(self._extra_names)) != len(self._extra_names):
+            raise ValueError(f"extra_columns repeat a column name: {self._extra_names}")
         self.width = WIDTH + len(self._extra_names)  # values per row in memory and buffers
 
     @property
@@ -166,12 +174,15 @@ class PhotonStream:
 
     def _with_extras(self, shard: dict, start: int, records: np.ndarray) -> np.ndarray:
         """Raw records [n, 7] -> rows [n, 7 + K]: inputs, the shard's extra columns, label."""
-        if not self.extra_columns:
+        if not self._sidecars:
             return records
-        values, _ = read_sidecar(self.store, shard, self.extra_columns)
         out = np.empty((len(records), self.width), dtype=np.float32)
         out[:, : WIDTH - 1] = records[:, : WIDTH - 1]
-        out[:, WIDTH - 1 : -1] = values[start : start + len(records)]
+        column = WIDTH - 1
+        for name in self._sidecars:
+            values, _ = read_sidecar(self.store, shard, name)
+            out[:, column : column + values.shape[1]] = values[start : start + len(records)]
+            column += values.shape[1]
         out.view(np.uint32)[:, -1] = records.view(np.uint32)[:, WIDTH - 1]
         return out
 
@@ -221,7 +232,7 @@ class PhotonStream:
         Raw columns: exact, from the merged shard moments. With a transform: from the
         transformed columns of a fixed sample (first photons of every train shard).
         """
-        if self.transform is None and not self.extra_columns:
+        if self.transform is None and not self._sidecars:
             return normalization(self.manifest, method)
         if method not in self._normalization:
             train = shards(self.manifest, "train")

@@ -79,3 +79,30 @@ def test_changed_or_missing_rerun_is_an_error(store, tmp_path):
         del h["photon_path"]
     with pytest.raises(ValueError, match="no photon_path"):
         write_store(store, results)
+
+
+def test_loader_reads_several_sidecars_in_list_order(store):
+    store, results = store
+    write_store(store, results, "stage")
+    write_store(store, results, "copy")  # same columns under another sidecar name
+    stream = PhotonStream(store, "train", in_memory=True, extra_columns=["stage"])
+    one = stream.load()
+    with pytest.raises(ValueError, match="repeat a column"):
+        PhotonStream(store, "train", in_memory=True, extra_columns=["stage", "copy"])
+    with pytest.raises(ValueError, match="twice"):
+        PhotonStream(store, "train", in_memory=True, extra_columns=["stage", "stage"])
+    with pytest.raises(FileNotFoundError):
+        PhotonStream(store, "train", in_memory=True, extra_columns=["stage", "other"])
+    # rename the copy's columns: two sidecars, appended in list order
+    for meta in store.rglob("*.copy.json"):
+        meta.write_text(meta.read_text().replace('"stage_', '"copy_'))
+    stream = PhotonStream(store, "train", in_memory=True, extra_columns=["copy", "stage"])
+    names = stream.columns[0]
+    assert names == ["x", "y", "z", "px", "py", "pz", "copy_blue", "copy_green", *COLUMNS]
+    both = stream.load()
+    np.testing.assert_array_equal(both[:, :6], one[:, :6])
+    np.testing.assert_array_equal(both[:, 6:8], one[:, 6:8])
+    np.testing.assert_array_equal(both[:, 8:10], one[:, 6:8])
+    np.testing.assert_array_equal(both[:, -1].view(np.uint32), one[:, -1].view(np.uint32))
+    norm = stream.normalization()
+    assert norm["columns"] == names and norm["extra_columns"] == ["copy", "stage"]
