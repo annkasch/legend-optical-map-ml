@@ -105,7 +105,10 @@ ENCODING_VARIANTS = [p for p in ENCODING_VARIANTS if not p.name.startswith("fiel
 LOS_VARIANTS = [p for p in ENCODING_VARIANTS if p.stem.endswith("_los")]
 # `_los_mesh` = its `_los` twin with the columns of the mesh geometry (options E1)
 MESH_VARIANTS = [p for p in ENCODING_VARIANTS if p.stem.endswith("_los_mesh")]
-ENCODING_VARIANTS = [p for p in ENCODING_VARIANTS if p not in LOS_VARIANTS + MESH_VARIANTS]
+# `_stage` (last part) = its twin plus the end_stage sidecar columns (options E2)
+STAGE_VARIANTS = [p for p in ENCODING_VARIANTS if p.stem.endswith("_stage")]
+ENCODING_VARIANTS = [
+    p for p in ENCODING_VARIANTS if p not in LOS_VARIANTS + MESH_VARIANTS + STAGE_VARIANTS]
 LOS_ALLOWED = {  # what a line-of-sight run may change against its twin
     ("event_source_options",), ("dim_phi",), ("dim_theta",), ("data_provider",),
     ("data_directory",), ("data_config",), ("evaluation",), ("history_design_points",),
@@ -243,3 +246,35 @@ def test_encoding_variant_differs_from_its_fourier_twin_only_in_the_encodings(pa
     score = load_score_config(path.parent / f"score.{path.name}")
     assert score.run == config.output_directory
     assert score.output_directory == config.output_directory / "score_rate_validation_hf"
+
+
+def test_stage_variants_exist():
+    assert {p.name for p in STAGE_VARIANTS} >= {
+        "field_raw_mom.cos_lr3e-3_p40_b16384_stage.yaml",
+        "field_raw_mom.cos_lr3e-3_p40_b16384_los_mesh_stage.yaml"}
+
+
+@pytest.mark.parametrize("path", STAGE_VARIANTS, ids=lambda p: p.name)
+def test_stage_variant_is_its_twin_plus_the_stage_columns(path):
+    """field_<...>_stage.yaml = field_<...>.yaml with the sidecar `stage` appended to its extra
+    columns (dim_phi + 2), without voxel evaluation and score config (voxel views have no
+    end_stage), and its own run."""
+    from legend_optical_map_ml.photon_path import COLUMNS
+
+    config = _load(path)
+    twin = _load(path.with_name(path.name.replace("_stage.yaml", ".yaml")))
+    changed = _changed(twin.model_dump(mode="json"), config.model_dump(mode="json"))
+    assert ("output_directory",) in changed
+    assert all(c[:1] in LOS_ALLOWED for c in changed), changed
+    before = twin.event_source_options.get("extra_columns")
+    before = [] if before is None else [before] if isinstance(before, str) else list(before)
+    after = config.event_source_options["extra_columns"]
+    assert ([after] if isinstance(after, str) else list(after)) == [*before, "stage"]
+    assert {k: v for k, v in config.event_source_options.items() if k != "extra_columns"} == {
+        k: v for k, v in twin.event_source_options.items() if k != "extra_columns"}
+    assert config.event_source_options["in_memory"] is True
+    assert config.dim_phi == twin.dim_phi + len(COLUMNS)
+    assert getattr(config, "data_directory", None) is None and not config.evaluation
+    assert not (path.parent / f"score.{path.name}").exists()
+    name = path.name.removeprefix("field_").removesuffix(".yaml").replace(".", "_")
+    assert config.output_directory.parts[-3:] == (f"field_{name}", "v1", "seed0")

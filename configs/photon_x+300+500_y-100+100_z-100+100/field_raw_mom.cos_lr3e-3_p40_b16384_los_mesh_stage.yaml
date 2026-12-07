@@ -1,0 +1,38 @@
+# end_stage as an input (options E2, 2026-12-07; docs/photon-store.md "Simulation details"):
+# two columns stage_blue = [end_stage = 1], stage_green = [end_stage = 2] (UV lost = both 0) per
+# photon from the store's sidecars `stage` (photon_path.py store, PhotonPath rerun of the box).
+# end_stage is a simulation result, not available at prediction: this run tests how much it
+# helps the event model (upper bound for E3). Voxel views and repeated photons have no
+# end_stage: no voxel evaluation, no score config; selected on the store's validation photons.
+# Twin: field_raw_mom.cos_lr3e-3_p40_b16384_los_mesh.yaml (line of sight with exact shapes).
+#   sbatch -q regular -t 00:50:00 scripts/slurm/train_photon_field.sbatch configs/photon_x+300+500_y-100+100_z-100+100/field_raw_mom.cos_lr3e-3_p40_b16384_los_mesh_stage.yaml
+model:
+  kind: field
+  architecture:
+    hidden_dims: [256, 256, 256]
+    dropout: 0.0
+  direction: {phi_columns: [3, 4, 5], encoding: momentum}   # raw momentum vector (length = photon energy)
+  encoding: {kind: none, columns: [0, 1, 2]}   # raw normalized emission point; phi 6..15 = los_mesh, 16..17 = stage, unencoded
+  last_layer:
+    prior_precision: evidence
+    draws: 1000
+    seed: 0
+training:
+  batch_size: 16384
+  n_passes: 40
+  learning_rate: 0.003
+  lr_schedule: {kind: cosine, final_fraction: 0.01}
+  eval_every: 50
+  seed: 0
+  device: cuda
+  precision: bf16
+  compile: false
+  validation_events: null     # all 800k validation photons
+event_store: ../../outputs/photon_x+300+500_y-100+100_z-100+100/data
+event_source: legend_optical_map_ml.photon_loader:PhotonStream
+dim_phi: 18                  # emission point (3) + momentum (3) + line of sight (10) + end_stage (2)
+event_source_options:
+  in_memory: true            # 10.8M train photons x 19 values = 820 MB
+  extra_columns: [los_mesh, stage]
+output_directory: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384_los_mesh_stage/v1/seed0
+residual_test: {}  # residual learnability test at read-out (RESUM_FLEX docs/evaluation.md)

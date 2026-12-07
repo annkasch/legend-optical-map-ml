@@ -93,6 +93,10 @@ stored ones in any bit (vertex, momentum, label), and writes `<shard>.stage.npy`
 genesis-remage `campaigns/box_x+300+500_y-100+100_z-100+100_photon_path`, files on pscratch
 (`docs/datasets.md`). Only store photons have these columns: no voxel view or repeated-photon
 set does.
+Fields with them (options E2): `field_raw_mom.cos_lr3e-3_p40_b16384_stage.yaml` (vertex,
+momentum, stage; `dim_phi: 8`) and `..._los_mesh_stage.yaml` (`extra_columns: [los_mesh, stage]`,
+`dim_phi: 18`), selected on the store's validation photons, without voxel evaluation or score
+config.
 
 ## Training and evaluation
 
