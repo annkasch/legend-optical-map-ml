@@ -73,6 +73,26 @@ unchanged. The normalization comes from the sample of the first photons of every
 differs from the shard, or sidecars from different geometries are errors; `dim_phi` counts
 the extra columns.
 
+Sidecars hold new per-photon columns while they are being chosen; once the inputs and targets
+are settled, the store is rewritten with them in its records (large-scale training).
+
+### Simulation details (PhotonPath rerun)
+
+A rerun of the store's campaign with the same macros and seeds plus the remage PhotonPath
+output (fork branch `photon-path`) holds the same photons and a `photon_path` row per photon.
+
+```bash
+python -m legend_optical_map_ml.photon_path store STORE RERUN_RESULTS --name stage
+```
+
+rebuilds every shard from the rerun files as the store does (files in the shard's order,
+vertex order, the shard's seeded permutation), stops if the rebuilt records differ from the
+stored ones in any bit (vertex, momentum, label), and writes `<shard>.stage.npy`: `stage_blue`
+= [end_stage = 1], `stage_green` = [end_stage = 2] (one-hot, UV = both 0). Box store rerun:
+genesis-remage `campaigns/box_x+300+500_y-100+100_z-100+100_photon_path`, files on pscratch
+(`docs/datasets.md`). Only store photons have these columns: no voxel view or repeated-photon
+set does.
+
 ## Training and evaluation
 
 `configs/photon_<volume>/field_*.yaml` are RESUM_FLEX stream configs (`core.surrogates stream`,

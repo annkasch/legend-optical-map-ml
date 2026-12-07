@@ -19,7 +19,7 @@ Start of a task: load only what the task needs, using the table below. It lists 
 | Event cache | `docs/event-cache.md` | `event_cache.py` |
 | Where a config, data view or run goes; code provenance | `docs/outputs.md` | `configs/<dataset>/`, `provenance.py` |
 | Training or GP run config | `docs/run-config.md`, then RESUM_FLEX `docs/configs.md` | `configs/` |
-| Homogeneous campaign, neural field | `docs/photon-store.md` | `photon_store.py`, `photon_loader.py` |
+| Homogeneous campaign, neural field | `docs/photon-store.md` | `photon_store.py`, `photon_loader.py`, `photon_path.py` |
 | Line-of-sight inputs (geometry file, store sidecars, voxel-view columns) | `docs/line-of-sight.md` | `line_of_sight.py`, `scripts/extract_geometry.py` |
 | Per-photon truth (repeated photons) | `docs/datasets.md` | `repeat_photons.py` |
 | Compare models, which data a model trains on | `docs/benchmark.md` | `benchmark.py`, `configs/<dataset>/benchmark.yaml` |
@@ -52,6 +52,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 .venv/bin/python -m legend_optical_map_ml.run_summary RUN  # regenerates RUN/summary.md
 .venv/bin/python -m legend_optical_map_ml.line_of_sight store STORE --geometry G.json --name los  # sidecar columns
 .venv/bin/python -m legend_optical_map_ml.line_of_sight cache VIEW_DIR --geometry G.json --name los  # event-cache columns
+.venv/bin/python -m legend_optical_map_ml.photon_path store STORE RERUN_RESULTS --name stage  # end_stage sidecars
 ```
 Login nodes: one single-threaded process of up to ~15 min; real data, GP fits and training
 go to Slurm (`docs/slurm.md`).

@@ -79,6 +79,12 @@ On `$PSCRATCH` (`/pscratch/sd/a/aschuetz/genesis-remage/`; purge policy, data ca
 - Homogeneous box `box_x+300+500_y-100+100_z-100+100` (32 chunks of 400k isotropic photons,
   9.68 ± 0.22 eV) → photon store `outputs/photon_x+300+500_y-100+100_z-100+100/data` (moved from `$PSCRATCH`
   2026-11-07; `configs/photon_x+300+500_y-100+100_z-100+100/photons.yaml`, `docs/photon-store.md`).
+- PhotonPath rerun of the box (2026-12-06, genesis-remage
+  `campaigns/box_x+300+500_y-100+100_z-100+100_photon_path`, same macros and seeds + PhotonPath
+  output, remage fork branch `photon-path`): files on
+  `/pscratch/sd/a/aschuetz/genesis-remage/box_x+300+500_y-100+100_z-100+100_photon_path/results`
+  (pscratch is purged after 8 weeks unaccessed); same photons and hits as the box, plus a
+  `photon_path` row per photon. Store sidecars `stage` (`docs/photon-store.md`).
 - Repeated photons `repeat_box_x+300+500_y-100+100_z-100+100` (2026-12-01, genesis-remage
   `sample_repeat_box.py`, sim-seed 2026): 5000 photons drawn homogeneously in the same box
   (own GPS run, not from the box campaign or the store), each simulated 2000 times (10 M
