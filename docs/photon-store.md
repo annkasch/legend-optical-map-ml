@@ -108,6 +108,24 @@ view `theta_absolute_stage` with the MLP + BLL `mlp_bll.theta_absolute_stage.lr3
 RESuM support network `mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml` and its MFGP pair
 `mfgp.mlp_bll_lf1_stage.log(.hetnoise).yaml` (options E4: level 0 the support network's mean on
 evt_2_train with each photon's own stage, the GP on the voxel centre only).
+Result (v1, 2026-12-08, rate_1_val = rate_validation/hf, 1000 voxels):
+- MFGP with the stage support network as level 0: predictive count NLL 2.995 (both noise
+  models), RMSE 0.98e-3, Pearson r 0.52, calibration slope 0.97, against 3.049-3.068 / 1.02-1.04e-3
+  / 0.46 / 0.71-0.90 for the lf1 MFGPs without stage and 3.057-3.062 for the raw-LF MFGPs. The
+  GP sees only voxel centres, so this is a usable surrogate. The stage is a by-product of the
+  LF simulation that already exists for the evt_2_train voxels: per voxel the support network's
+  mean is about P(hit | green) times the voxel's green fraction (about 390 green photons
+  instead of about 7 hits), a less noisy LF level.
+- The event models with stage, scored on own photons, are an upper bound only: a voxel's
+  simulated green photons already tell how many hits it can have. From the network mean
+  alone: plugin count NLL 2.955 (LF2 + HF) and 2.950 (lf1) against 3.031 for the same MLP + BLL
+  without stage on own photons (RMSE 0.94-0.95e-3 against 1.01e-3).
+- Their Bayesian last layer is unusable: on the training photons only about 20 of the 256
+  last hidden features are active (about 235 of 257 posterior directions held by the prior
+  alone); in the LF2 + HF run some rate_1_val photons activate them and the draws scatter with
+  sd about 3 times the rate, so its score file (mean of the draws 0.0055 against 0.0045
+  observed, slope 0.35) is the last layer's failure, not the network's. The MFGP uses only the
+  network mean.
 Fields with them (options E2): `field_raw_mom.cos_lr3e-3_p40_b16384_stage.yaml` (vertex,
 momentum, stage; `dim_phi: 8`) and `..._los_mesh_stage.yaml` (`extra_columns: [los_mesh, stage]`,
 `dim_phi: 18`), selected on the store's validation photons, without voxel evaluation or score
