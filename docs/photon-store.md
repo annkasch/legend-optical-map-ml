@@ -120,12 +120,18 @@ Result (v1, 2026-12-08, rate_1_val = rate_validation/hf, 1000 voxels):
   simulated green photons already tell how many hits it can have. From the network mean
   alone: plugin count NLL 2.955 (LF2 + HF) and 2.950 (lf1) against 3.031 for the same MLP + BLL
   without stage on own photons (RMSE 0.94-0.95e-3 against 1.01e-3).
-- Their Bayesian last layer is unusable: on the training photons only about 20 of the 256
-  last hidden features are active (about 235 of 257 posterior directions held by the prior
-  alone); in the LF2 + HF run some rate_1_val photons activate them and the draws scatter with
-  sd about 3 times the rate, so its score file (mean of the draws 0.0055 against 0.0045
-  observed, slope 0.35) is the last layer's failure, not the network's. The MFGP uses only the
-  network mean.
+- Their Bayesian last layer: with the stage as input the network is certain that UV photons
+  (end_stage 0, half of all photons) never hit and puts their logits at about -24 (LF2 + HF) or
+  -18 (lf1), so p(1 - p) is about 1e-11 to 1e-8 and these photons add nothing to the Hessian
+  (share of its trace < 0.2 %; green photons 65-95 %). The feature directions that vary mainly
+  on UV photons (63 / 71 of 257 with eigenvalue < 1e-3) are held only by the prior (sd 0.4), so
+  the weight draws shift the logits of UV photons by sd 7.9 (LF2 + HF) or 2.7 (lf1). At -24 +- 8 a
+  draw reaches p > 1 % for 0.7 % of the draws, which lifts the mean over the draws by about
+  0.0008 (observed 0.0011): the LF2 + HF score file (mean of the draws 0.0055 against 0.0045
+  observed, slope 0.35) shows the last layer's failure, not the network's; in the lf1 run the
+  same effect is negligible (logit -18 +- 2.7). Not dead units (GELU; feature rank 256, no unit
+  silent in training is active in validation). The MFGP uses only the network mean.
+  (`analysis/2026-12-08_e4_stage_resum/last_layer_diag.md`, job 62885584.)
 Fields with them (options E2): `field_raw_mom.cos_lr3e-3_p40_b16384_stage.yaml` (vertex,
 momentum, stage; `dim_phi: 8`) and `..._los_mesh_stage.yaml` (`extra_columns: [los_mesh, stage]`,
 `dim_phi: 18`), selected on the store's validation photons, without voxel evaluation or score
