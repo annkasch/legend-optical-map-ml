@@ -1,7 +1,7 @@
 # v1 (options E4, 2026-12-07): mfgp.mlp_bll_lf1.log.yaml with level 0 = mean of the support network
 # mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml (with end_stage) on evt_2_train (rate_unlabeled);
 # level 1 = observed rate_1_train fraction (rate_train); GP inputs: voxel centre only. All else unchanged.
-#   BLAS_THREADS=32 sbatch -q regular -t 01:00:00 scripts/slurm/train_surrogate.sbatch configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1_stage.log.yaml mfgp
+#   BLAS_THREADS=32 sbatch -q regular -t 03:00:00 scripts/slurm/train_surrogate.sbatch configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1_stage.log.yaml mfgp
 levels:
 - source: model_mean
   partition: rate_unlabeled   # evt_2_train
