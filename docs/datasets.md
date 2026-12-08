@@ -85,6 +85,17 @@ On `$PSCRATCH` (`/pscratch/sd/a/aschuetz/genesis-remage/`; purge policy, data ca
   `/pscratch/sd/a/aschuetz/genesis-remage/box_x+300+500_y-100+100_z-100+100_photon_path/results`
   (pscratch is purged after 8 weeks unaccessed); same photons and hits as the box, plus a
   `photon_path` row per photon. Store sidecars `stage` (`docs/photon-store.md`).
+- PhotonPath rerun of the voxel sets (2026-12-07, genesis-remage
+  `campaigns/voxel_sets_x+300+500_y-100+100_z-100+100_5mm_photon_path`, same 74 660 voxel macros
+  and seeds + PhotonPath output, all Store options): files on
+  `/pscratch/sd/a/aschuetz/genesis-remage/voxel_sets_x+300+500_y-100+100_z-100+100_5mm_photon_path/results`
+  (pscratch purge); every file identical to the original plus `photon_path` (one row per photon).
+  Same seed alone does not give the same file: Geant4 state carries over between the voxels run
+  in one remage process and shifts the next voxel's random stream by a few events. 951 voxels
+  (756 HF, 195 LF) ran after other voxels in the original than in the rerun chunks; they were
+  re-simulated by replaying their original process (the voxels of its original chunk log, in
+  order; alone if the original ran alone). Reproducing a voxel campaign therefore needs its
+  chunk logs.
 - Repeated photons `repeat_box_x+300+500_y-100+100_z-100+100` (2026-12-01, genesis-remage
   `sample_repeat_box.py`, sim-seed 2026): 5000 photons drawn homogeneously in the same box
   (own GPS run, not from the box campaign or the store), each simulated 2000 times (10 M
