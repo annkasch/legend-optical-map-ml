@@ -2,8 +2,14 @@
 
 Login-node limits and general job settings: RESUM_FLEX `docs/nersc.md`. All scripts run from
 the repository root, default to account m2676, `debug` QOS and 15 min, and log to
-`outputs/slurm_logs/%x-%j.out` (`mkdir -p outputs/slurm_logs` first). Real runs:
-`-q regular -t HH:MM:SS`. CPU scripts use `.venv/bin/python` (override with `RESUM_PYTHON`).
+`outputs/slurm_logs/%x-%j.out` (`mkdir -p outputs/slurm_logs` first). CPU scripts use
+`.venv/bin/python` (override with `RESUM_PYTHON`).
+
+Queue: every job that fits debug (at most 30 min and a few nodes; a stream field takes ~5 min)
+goes to `debug`, with a limit sized to the expected run time; this holds for real runs and
+simulation campaigns too (split an array job to respect debug's per-user job limit). Use
+`-q regular -t HH:MM:SS` only for jobs that need longer or more nodes, e.g. GP fits; regular
+queue waits can take hours.
 
 | Script | Runs |
 |---|---|
