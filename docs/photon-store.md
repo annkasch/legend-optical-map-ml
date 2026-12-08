@@ -91,8 +91,23 @@ vertex order, the shard's seeded permutation), stops if the rebuilt records diff
 stored ones in any bit (vertex, momentum, label), and writes `<shard>.stage.npy`: `stage_blue`
 = [end_stage = 1], `stage_green` = [end_stage = 2] (one-hot, UV = both 0). Box store rerun:
 genesis-remage `campaigns/box_x+300+500_y-100+100_z-100+100_photon_path`, files on pscratch
-(`docs/datasets.md`). Only store photons have these columns: no voxel view or repeated-photon
-set does.
+(`docs/datasets.md`). The repeated-photon set has no such columns.
+
+Voxel views (event cache): the same columns for the cached files, from the rerun file of the
+same name in the same fidelity folder (`RERUN_RESULTS/hf`, `/lf`), vertex and momentum checked
+bit for bit against the cached events; read by views with `phi.photon_path`
+(`docs/data-config.md`):
+
+```bash
+python -m legend_optical_map_ml.photon_path cache VIEW_DIR... --results RERUN_RESULTS \
+    [--name stage] [--workers N]   # <cache>/photon_path/<name>/<shard>.npy
+```
+
+Written for `voxel_sets_x+300+500_y-100+100_z-100+100_5mm` from its rerun (`docs/datasets.md`);
+view `theta_absolute_stage` with the MLP + BLL `mlp_bll.theta_absolute_stage.lr3e-3.yaml`, the
+RESuM support network `mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml` and its MFGP pair
+`mfgp.mlp_bll_lf1_stage.log(.hetnoise).yaml` (options E4: level 0 the support network's mean on
+evt_2_train with each photon's own stage, the GP on the voxel centre only).
 Fields with them (options E2): `field_raw_mom.cos_lr3e-3_p40_b16384_stage.yaml` (vertex,
 momentum, stage; `dim_phi: 8`) and `..._los_mesh_stage.yaml` (`extra_columns: [los_mesh, stage]`,
 `dim_phi: 18`), selected on the store's validation photons, without voxel evaluation or score

@@ -95,7 +95,8 @@ On `$PSCRATCH` (`/pscratch/sd/a/aschuetz/genesis-remage/`; purge policy, data ca
   (756 HF, 195 LF) ran after other voxels in the original than in the rerun chunks; they were
   re-simulated by replaying their original process (the voxels of its original chunk log, in
   order; alone if the original ran alone). Reproducing a voxel campaign therefore needs its
-  chunk logs.
+  chunk logs. Event-cache columns `stage` from it (`photon_path cache`, `docs/photon-store.md`),
+  view `theta_absolute_stage`.
 - Repeated photons `repeat_box_x+300+500_y-100+100_z-100+100` (2026-12-01, genesis-remage
   `sample_repeat_box.py`, sim-seed 2026): 5000 photons drawn homogeneously in the same box
   (own GPS run, not from the box campaign or the store), each simulated 2000 times (10 M

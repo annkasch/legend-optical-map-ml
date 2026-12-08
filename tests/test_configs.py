@@ -313,6 +313,55 @@ def test_resum_lf1_support_network_and_its_mfgp_pair():
     assert [(e.partition, e.fidelity) for e in learned.evaluation] == [("rate_validation", "hf")]
 
 
+def test_stage_view_its_mlp_bll_twins_and_their_mfgp_pair():
+    """View theta_absolute_stage = theta_absolute + end_stage (options E4); the MLP + BLL and the
+    RESuM support network on it are their theta_absolute twins on that view; the MFGP pair is the
+    lf1 pair with the stage support network as level 0; scores on own photons (no donors)."""
+    from schemas.surrogates import load_mfgp_config, load_score_config, load_surrogate_config
+
+    from legend_optical_map_ml.config import load_optical_config
+    from legend_optical_map_ml.features import feature_info
+    from legend_optical_map_ml.photon_path import COLUMNS
+
+    folder = CONFIGS / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
+    views = load_optical_config(folder / "data.yaml").view_configs()
+    stage, plain = views["theta_absolute_stage"], views["theta_absolute"]
+    assert stage.phi.photon_path.name == "stage"
+    assert stage.phi.model_copy(update={"photon_path": None}) == plain.phi
+    assert feature_info(stage)["phi"]["names"] == ["x", "y", "z", "px", "py", "pz", *COLUMNS]
+    for base_name, run in [("mlp_bll.theta_absolute.lr3e-3", "mlp_bll_theta_absolute_stage_lr3e-3"),
+                           ("mlp_bll.lf1.theta_absolute.lr3e-3",
+                            "mlp_bll_lf1_theta_absolute_stage_lr3e-3")]:
+        base = load_surrogate_config(folder / f"{base_name}.yaml")
+        twin = load_surrogate_config(
+            folder / f"{base_name.replace('theta_absolute', 'theta_absolute_stage')}.yaml")
+        a, b = twin.model_dump(mode="json"), base.model_dump(mode="json")
+        assert {k for k in a if a[k] != b[k]} == {"data_directory", "output_directory"}
+        assert twin.data_directory == stage.output_directory
+        assert twin.output_directory.parts[-3:] == (run, "v1", "seed0")
+        score = load_score_config(
+            folder / f"score.{base_name.replace('theta_absolute', 'theta_absolute_stage')}.yaml")
+        assert score.run == twin.output_directory
+        assert score.output_directory == twin.output_directory / "score_rate_validation_hf_own"
+        assert score.donors is None and score.sets == ["rate_validation/hf"]
+    own = load_score_config(folder / "score.mlp_bll.theta_absolute.lr3e-3.own.yaml")
+    chosen = load_surrogate_config(folder / "mlp_bll.theta_absolute.lr3e-3.yaml")
+    assert own.run == chosen.output_directory and own.donors is None
+    lf1 = load_surrogate_config(folder / "mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml")
+    for suffix in ("log", "log.hetnoise"):
+        old = load_mfgp_config(folder / f"mfgp.mlp_bll_lf1.{suffix}.yaml")
+        new = load_mfgp_config(folder / f"mfgp.mlp_bll_lf1_stage.{suffix}.yaml")
+        a, b = new.model_dump(mode="json"), old.model_dump(mode="json")
+        assert {k for k in a if a[k] != b[k]} == {"levels", "data_directory", "output_directory"}
+        assert new.levels[0].inference == lf1.output_directory / \
+            "inference/best/rate_unlabeled_lf.npz"
+        assert new.levels[1] == old.levels[1]
+        assert new.data_directory == lf1.data_directory
+        score = load_score_config(folder / f"score.mfgp.mlp_bll_lf1_stage.{suffix}.yaml")
+        assert score.run == new.output_directory
+        assert score.output_directory == new.output_directory / "score_rate_validation_hf"
+
+
 @pytest.mark.parametrize(
     "mfgp", ["raw_lf.log", "raw_lf.log.hetnoise", "mlp_bll_lf1.log", "mlp_bll_lf1.log.hetnoise"]
 )

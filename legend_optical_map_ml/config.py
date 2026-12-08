@@ -168,10 +168,22 @@ class LineOfSightConfig(StrictModel):
     geometry: Path
 
 
+class PhotonPathConfig(StrictModel):
+    """Simulation-truth columns of a PhotonPath rerun appended to phi (``docs/data-config.md``).
+
+    Read from the event cache's ``photon_path/<name>/`` columns (written by
+    ``python -m legend_optical_map_ml.photon_path cache``): stage_blue, stage_green. Known only
+    for simulated photons, so not for moved donor photons or stream transforms.
+    """
+
+    name: str = "stage"
+
+
 class PhiConfig(StrictModel):
     vertex: VertexConfig = Field(default_factory=VertexConfig)
     momentum: MomentumConfig = Field(default_factory=MomentumConfig)
     line_of_sight: LineOfSightConfig | None = None
+    photon_path: PhotonPathConfig | None = None
 
 
 class StreamTransformConfig(StrictModel):
@@ -198,6 +210,11 @@ class StreamTransformConfig(StrictModel):
             raise ValueError(
                 "stream line-of-sight inputs come from store sidecars: "
                 "event_source_options extra_columns, not transform.phi.line_of_sight"
+            )
+        if self.phi.photon_path is not None:
+            raise ValueError(
+                "stream photon_path inputs come from store sidecars: "
+                "event_source_options extra_columns, not transform.phi.photon_path"
             )
         return self
 

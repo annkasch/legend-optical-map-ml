@@ -106,3 +106,126 @@ def test_loader_reads_several_sidecars_in_list_order(store):
     np.testing.assert_array_equal(both[:, -1].view(np.uint32), one[:, -1].view(np.uint32))
     norm = stream.normalization()
     assert norm["columns"] == names and norm["extra_columns"] == ["copy", "stage"]
+
+
+# -- voxel views: event-cache columns, phi.photon_path -------------------------------------------
+
+
+def voxel_rerun(source, out):
+    """Copies of the voxel files (same fidelity folders) with a photon_path table; returns
+    {(file name, evtid): end_stage}."""
+    truth = {}
+    for path in sorted(source.rglob("*.lh5")):
+        target = out / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, target)
+        with h5py.File(target, "a") as h:
+            ids = h["vtx/evtid"][:][::-1]
+            stage = ((ids * 7 + len(truth)) % 3).astype(np.int32)
+            h["photon_path/evtid"] = ids
+            h["photon_path/end_stage"] = stage
+            truth.update({(path.name, int(i)): int(s) for i, s in zip(ids, stage, strict=True)})
+    return truth
+
+
+def stage_views(tmp_path):
+    from tests.test_optical_pipeline import dataset
+    from tests.test_views import ABSOLUTE, with_views
+
+    base = with_views(dataset(tmp_path), {"absolute": ABSOLUTE})
+    stage = {"phi": {**ABSOLUTE["phi"], "photon_path": {"name": "stage"}}}
+    both = with_views(base, {"absolute": ABSOLUTE, "stage": stage})
+    truth = voxel_rerun(base.source.directory, tmp_path / "rerun")
+    return base, both, truth
+
+
+def test_voxel_view_reads_cached_stage_columns(tmp_path):
+    from legend_optical_map_ml.features import feature_info
+    from legend_optical_map_ml.photon_path import cached_columns, write_cache
+    from legend_optical_map_ml.pipeline import ensure_prepared_optical_data, load_partition
+    from legend_optical_map_ml.view import OpticalView
+
+    base, both, truth = stage_views(tmp_path)
+    ensure_prepared_optical_data(base)
+    with pytest.raises(FileNotFoundError, match="photon_path cache"):
+        ensure_prepared_optical_data(both)  # no cached columns yet
+    absolute = OpticalView(base.view_directory("absolute"))
+    cache = absolute.cache
+    rows = cache.locate(absolute.paths(absolute.rows))
+    results = tmp_path / "rerun"
+    assert write_cache(cache, rows[:5], results) == 5
+    with pytest.raises(ValueError, match="No 'stage' photon_path columns"):
+        cached_columns(cache, rows, "stage")  # NaN rows: not written
+    assert write_cache(cache, rows, results, workers=2) == len(rows) - 5
+    assert write_cache(cache, rows, results) == 0  # all present
+    # Columns follow the cached events: one-hot of the rerun's end_stage, by vertex id.
+    for r in rows:
+        name = cache.path(r).rsplit("/", 1)[-1]
+        with h5py.File(results / cache.path(r).rsplit("/", 2)[-2] / name) as h:
+            ids = h["vtx/evtid"][:]
+        stage = np.array([truth[(name, int(i))] for i in ids])
+        expected = np.column_stack([stage == 1, stage == 2]).astype(np.float32)
+        assert np.array_equal(cached_columns(cache, [r], "stage"), expected)
+    ensure_prepared_optical_data(both)
+    view = OpticalView(both.view_directory("stage"))
+    assert np.array_equal(view.rows, absolute.rows)
+    names = feature_info(both.view_configs()["stage"])["phi"]["names"]
+    assert names == ["x", "y", "z", "px", "py", "pz", *COLUMNS]
+    for partition, fidelity in sorted(view.available()):
+        batch = load_partition(both.view_directory("stage"), partition, fidelity)[0]
+        plain = load_partition(both.view_directory("absolute"), partition, fidelity)[0]
+        norm = view.meta["normalization"]["phi"]
+        raw = batch.phi * np.asarray(norm["scale"]) + np.asarray(norm["offset"])
+        valid = np.arange(raw.shape[1]) < batch.events_per_design_point[:, None]
+        selected = view.cache.locate(view.paths(view.select(partition, fidelity)))
+        expected = cached_columns(view.cache, selected, "stage")
+        np.testing.assert_allclose(raw[valid][:, 6:], expected, atol=1e-5)
+        plain_norm = OpticalView(both.view_directory("absolute")).meta["normalization"]["phi"]
+        plain_raw = plain.phi * np.asarray(plain_norm["scale"]) + np.asarray(plain_norm["offset"])
+        np.testing.assert_allclose(raw[valid][:, :6], plain_raw[valid], atol=1e-5)
+        assert np.array_equal(batch.labels, plain.labels)
+    # Columns of other rerun results are an error.
+    with pytest.raises(ValueError, match="other rerun results"):
+        write_cache(cache, rows, tmp_path / "elsewhere")
+
+
+def test_rerun_with_other_photons_is_an_error(tmp_path):
+    from legend_optical_map_ml.photon_path import write_cache
+    from legend_optical_map_ml.pipeline import ensure_prepared_optical_data
+    from legend_optical_map_ml.view import OpticalView
+
+    base, _, _ = stage_views(tmp_path)
+    ensure_prepared_optical_data(base)
+    absolute = OpticalView(base.view_directory("absolute"))
+    rows = absolute.cache.locate(absolute.paths(absolute.rows))
+    changed = tmp_path / "rerun" / absolute.cache.path(rows[0]).rsplit("/", 2)[-2] / \
+        absolute.cache.path(rows[0]).rsplit("/", 1)[-1]
+    with h5py.File(changed, "a") as h:
+        x = h["vtx/xloc"][:]
+        x[0] += 1e-6
+        h["vtx/xloc"][...] = x
+    with pytest.raises(ValueError, match="differ from the cached"):
+        write_cache(absolute.cache, rows, tmp_path / "rerun")
+
+
+def test_stage_inputs_are_refused_for_moved_donors_and_streams(tmp_path):
+    from legend_optical_map_ml.config import StreamTransformConfig
+    from legend_optical_map_ml.photon_path import write_cache
+    from legend_optical_map_ml.pipeline import ensure_prepared_optical_data
+    from legend_optical_map_ml.provider import OpticalDataset
+    from legend_optical_map_ml.view import OpticalView
+
+    with pytest.raises(ValueError, match="extra_columns"):
+        StreamTransformConfig.model_validate(
+            {"phi": {"vertex": {"representation": "absolute"}, "photon_path": {"name": "stage"}}})
+    base, both, _ = stage_views(tmp_path)
+    ensure_prepared_optical_data(base)
+    absolute = OpticalView(base.view_directory("absolute"))
+    write_cache(absolute.cache, absolute.cache.locate(absolute.paths(absolute.rows)),
+                tmp_path / "rerun")
+    ensure_prepared_optical_data(both)
+    stage = OpticalDataset(both.view_directory("stage"))
+    donors = stage.load("train", "lf")[0]
+    rows = np.zeros(stage.load("validation", "lf")[0].batch_size, dtype=int)
+    with pytest.raises(ValueError, match="cannot be moved"):
+        stage.transfer_events(donors.phi[rows], ("train", "lf"), rows, ("validation", "lf"))

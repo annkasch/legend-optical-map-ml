@@ -58,6 +58,9 @@ class OpticalDataset:
         features are decoded to cartesian, shifted and encoded again (the azimuth changes).
         """
         config = self.view.config
+        if config.phi.photon_path is not None:
+            raise ValueError("phi.photon_path columns are simulation truth of the donor photons "
+                             "and cannot be moved to other voxels")
         vertex = config.phi.vertex
         if vertex.representation != "absolute":
             return phi

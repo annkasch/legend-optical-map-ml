@@ -96,6 +96,12 @@ zero-padded with per-voxel `event_counts`).
   needs an absolute vertex.
   They are read from the event cache's `line_of_sight/<name>/` columns, which must exist for
   every file of the view before it is prepared; `geometry` is relative to the data YAML.
+- `phi.photon_path: {name}` (default `stage`) appends simulation truth of a PhotonPath rerun
+  (`stage_blue`, `stage_green`; `docs/photon-store.md`, Simulation details) after all other
+  phi columns. Read from the event cache's `photon_path/<name>/` columns, which must exist for
+  every file of the view before it is prepared. Known only for simulated photons: moving donor
+  photons (`transfer_events`, score `donors`) and stream transforms refuse it, so such a view is
+  scored on its own photons, an upper bound rather than a surrogate for unsimulated voxels.
 - `target.kind: any_channel` (an event is positive with a hit in any channel) or
   `single_channel` with `detector_id`.
 - `normalization.fit_fidelities` optionally restricts which fidelities enter the statistics.

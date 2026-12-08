@@ -96,3 +96,18 @@ views:
       line_of_sight:
         name: los_mesh
         geometry: ../../outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_box_mesh.json
+  theta_absolute_stage:   # theta_absolute + end_stage one-hot (stage_blue, stage_green) of the
+    # PhotonPath rerun (options E4, 2026-12-07; docs/data-config.md): MLP + BLL
+    # mlp_bll.theta_absolute_stage.lr3e-3.yaml and the RESuM support network
+    # mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml. Simulation truth of each photon: scored on
+    # own photons only (no donors). Needs the event-cache columns first:
+    #   python -m legend_optical_map_ml.photon_path cache VIEW_DIR --results \
+    #     /pscratch/sd/a/aschuetz/genesis-remage/voxel_sets_x+300+500_y-100+100_z-100+100_5mm_photon_path/results
+    phi:
+      vertex:
+        representation: absolute
+        coordinates: cartesian
+      momentum:
+        representation: components
+      photon_path:
+        name: stage

@@ -53,6 +53,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 .venv/bin/python -m legend_optical_map_ml.line_of_sight store STORE --geometry G.json --name los  # sidecar columns
 .venv/bin/python -m legend_optical_map_ml.line_of_sight cache VIEW_DIR --geometry G.json --name los  # event-cache columns
 .venv/bin/python -m legend_optical_map_ml.photon_path store STORE RERUN_RESULTS --name stage  # end_stage sidecars
+.venv/bin/python -m legend_optical_map_ml.photon_path cache VIEW_DIR --results RERUN_RESULTS  # event-cache end_stage columns
 ```
 Login nodes: one single-threaded process of up to ~15 min; real data, GP fits and training
 go to Slurm (`docs/slurm.md`).

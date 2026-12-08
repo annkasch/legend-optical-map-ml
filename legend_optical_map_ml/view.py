@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 from schemas.data_models import InputMode, StandardBatch
 
+from legend_optical_map_ml import photon_path
 from legend_optical_map_ml.config import OpticalDataConfig
 from legend_optical_map_ml.event_cache import NAME_BYTES, EventCache
 from legend_optical_map_ml.features import AffineTransform, phi_features, theta_features
@@ -208,9 +209,14 @@ def phi_chunks(cache: EventCache, rows, centers, config: OpticalDataConfig):
         cached = None if los is None else cached_columns(
             cache, rows[start:stop], los.name, los.geometry
         )
+        stage = config.phi.photon_path
+        truth = None if stage is None else photon_path.cached_columns(
+            cache, rows[start:stop], stage.name
+        )
         try:
             values = phi_features(
-                events[:, :3], events[:, 3:], repeated, config, line_of_sight=cached
+                events[:, :3], events[:, 3:], repeated, config, line_of_sight=cached,
+                photon_path=truth,
             )[0]
         except ValueError as exc:
             raise ValueError(f"{cache.path(rows[start])} or a following file: {exc}") from exc

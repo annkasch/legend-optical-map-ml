@@ -137,21 +137,23 @@ def theta_features(centers, config: OpticalDataConfig):
 
 
 def phi_features(positions, momenta, centers, config: OpticalDataConfig, *, line_of_sight=None,
-                 workers=1):
+                 photon_path=None, workers=1):
     """Event features of a view -> ([E, D_phi] or None, names, units).
 
     positions, momenta: [E, 3] vertex (m) and momentum (MeV); centers: [E, 3] center of
     each event's voxel. Computed in float64 whatever the input precision. With
     ``phi.line_of_sight`` the line-of-sight columns come last (9, or 10 for a geometry with
     meshes): ``line_of_sight`` [E, K]
-    (cached columns of these events) or, if None, traced in ``workers`` processes.
+    (cached columns of these events) or, if None, traced in ``workers`` processes. With
+    ``phi.photon_path`` its columns (stage_blue, stage_green) come after them: ``photon_path``
+    [E, 2], the cached columns of these events (required for any event).
     """
     return event_features(positions, momenta, centers, config.phi, config.theta.cylindrical,
-                          line_of_sight=line_of_sight, workers=workers)
+                          line_of_sight=line_of_sight, photon_path=photon_path, workers=workers)
 
 
 def event_features(positions, momenta, centers, phi: PhiConfig, angles: CylindricalConfig, *,
-                   line_of_sight=None, workers=1):
+                   line_of_sight=None, photon_path=None, workers=1):
     """``phi_features`` from the phi and angle settings (data views and stream transform)."""
     parts, pn, pu = [], [], []
     vertex = phi.vertex
@@ -203,6 +205,21 @@ def event_features(positions, momenta, centers, phi: PhiConfig, angles: Cylindri
         parts.append(line_of_sight)
         pn.extend(names)
         pu.extend(units)
+    if phi.photon_path is not None:
+        from legend_optical_map_ml.photon_path import COLUMNS, UNITS
+
+        n = len(np.asarray(positions))
+        if photon_path is None:
+            if n:
+                raise ValueError("photon_path columns exist only for cached simulated photons "
+                                 "(python -m legend_optical_map_ml.photon_path cache ...)")
+            photon_path = np.zeros((0, len(COLUMNS)))
+        photon_path = np.asarray(photon_path, dtype=float)
+        if photon_path.shape != (n, len(COLUMNS)):
+            raise ValueError("photon_path columns do not match the events")
+        parts.append(photon_path)
+        pn.extend(COLUMNS)
+        pu.extend(UNITS)
     return (np.concatenate(parts, axis=1) if parts else None), pn, pu
 
 
