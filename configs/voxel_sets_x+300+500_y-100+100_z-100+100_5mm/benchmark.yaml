@@ -2,7 +2,7 @@
 #   .venv/bin/python -m legend_optical_map_ml.benchmark configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/benchmark.yaml
 # Reads finished runs only (login node). rate_validation = all 1000 rate_1_val voxels, 5000
 # photons each; runs evaluated on the old gp_validation (500 voxels) cannot enter. Missing until
-# rerun on the current view: binomial GP, MFGP on raw LF (2026-12-02). The neural fields are
+# rerun on the current view: MFGP on raw LF (2026-12-02; binomial GP refitted as v2, 2026-12-09). The neural fields are
 # trained on the photon store of the same box (photon_x+300+500_y-100+100_z-100+100) and scored
 # on these voxels. Event models: compute = run + score stage (default).
 title: Box 5 mm rate models
@@ -59,3 +59,7 @@ models:
   kind: event_model
   run: ../../outputs/photon_x+300+500_y-100+100_z-100+100/event_learning/field_raw_mom_cos_lr3e-3_p40_b16384_los_mesh/v1/seed0
   note: Field raw + raw with the 10 exact-shape line-of-sight columns (store sidecars los_mesh); scored on the view theta_absolute_los_mesh.
+- label: Binomial GP
+  kind: binomial_gp
+  run: ../../outputs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/regression/binomial/v2/seed0
+  note: Count GP on the voxel centre, fitted to rate_unlabeled/lf + rate_train/hf hit counts (binomial.yaml); v1 was fitted with the old gp_* roles.
