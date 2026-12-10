@@ -1,7 +1,6 @@
 # Line-of-sight inputs
 
 Per-photon inputs from the detector geometry: what the photon's straight ray meets first.
-Configs that use them and their results: `docs/input-experiments.md`.
 
 ## Geometry file
 

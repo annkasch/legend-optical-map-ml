@@ -104,7 +104,6 @@ python -m legend_optical_map_ml.photon_path cache VIEW_DIR... --results RERUN_RE
 ```
 
 Written for `voxel_sets_x+300+500_y-100+100_z-100+100_5mm` from its rerun (`docs/datasets.md`).
-Configs using the stage columns and their results: `docs/input-experiments.md`.
 
 ## Training and evaluation
 
