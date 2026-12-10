@@ -44,9 +44,8 @@ provider's rule. Earlier scores with donors from `cnp_train/lf` (now `evt_train/
 of LF-train models, `inference/best/*_events-cnp_train_lf_*`) are not comparable.
 
 Limits: the prediction averages over n donor photons, a Monte Carlo error sqrt(Var(p)/n)
-that is independent of the counts and not in the predictive uncertainty; for `mlp_bll/v2` it
-widens the predictive spread by ~0.03 % (5000 photons), and it grows with a model's
-within-voxel variation. It assumes all voxels of the set hold the same photon count and are
+that is independent of the counts and not in the predictive uncertainty; it grows with a
+model's within-voxel variation and shrinks with the donor photon count. It assumes all voxels of the set hold the same photon count and are
 fully filled: with fewer donor photons, or a donor cut by a Ge detector where the target is
 not (or the reverse), the donor sample no longer matches the target voxel.
 

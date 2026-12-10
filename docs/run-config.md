@@ -27,9 +27,8 @@ Examples: `configs/voxel_sets_x+365+485_y+315+435_z+297.5+452.5_5mm/mlp.yaml`, `
   sampling (`average_precision` only for the mixup ablation). It weighs the voxel rate and the
   within-voxel separation alike: per voxel, the summed log loss = count NLL − within-voxel gain
   + a term of the data only.
-- MLP + BLL (`mlp_bll*.yaml`, since 2026-11-16): `lr_schedule: {kind: cosine, final_fraction:
-  0.01}` and `n_passes: 20`; with a constant rate the late checkpoints swung (count NLL sd
-  0.05, ratio of means 0.5-1.3). Seeds: one config (`seed0`), `--run-seed 1`, `2` for the others
+- MLP + BLL (`mlp_bll*.yaml`): `lr_schedule: {kind: cosine, final_fraction:
+  0.01}` and `n_passes: 20`. Seeds: one config (`seed0`), `--run-seed 1`, `2` for the others
   (`docs/slurm.md`). Needs RESUM_FLEX ≥ c8d2c22.
 - Hyperparameter sweep of MLP + BLL with input (b) θ + raw vertex + momentum (2026-11-16):
   `mlp_bll.theta_absolute.<variant>.yaml` changes one field of `mlp_bll.theta_absolute.yaml`
@@ -50,8 +49,7 @@ Examples: `configs/voxel_sets_x+365+485_y+315+435_z+297.5+452.5_5mm/mlp.yaml`, `
   metrics count. `cnp_bll.mixup.recalibrated.theta_absolute.yaml` (v2) starts from v1's best
   checkpoint (`initial_checkpoint`) and refits only the output layer on real photons (one stage,
   `trainable: output_layer`, natural sampling, `bernoulli_log_loss`), so all its metrics compare
-  with the plain CNP. Mixup as a second loss term (`real_plus_mixup`, weight 0.001) gave nothing
-  over the plain CNP (2026-11-16) and was dropped.
+  with the plain CNP.
 - Neural-field training settings on the box (options F1 stage 1, 2026-11-23): `field_f2.yaml` in
   `configs/photon_x+300+500_y-100+100_z-100+100/` (stream, photon store) and in
   `configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/` (LF2 + HF train, `theta_absolute` view,
@@ -100,25 +98,20 @@ Example: `configs/voxel_sets_x+365+485_y+315+435_z+297.5+452.5_5mm/mfgp.yaml`, r
   the MLP on `rate_unlabeled/lf`, then `observed_fraction` of `rate_train/hf`. Variants:
   `mfgp.log` (log space), `mfgp.raw_lf.log` (simulated LF fraction as level 0), `*.hetnoise`
   (per-voxel binomial noise), `binomial` (count GP; `.mlp`, `.mlp_lf2`: MLP covariate).
-- MFGP without an event model on both voxel datasets (2026-11-17): `mfgp.raw_lf.log.yaml`
-  (`learned` noise) and `mfgp.raw_lf.log.hetnoise.yaml` (`observation_noise: binomial`), levels
-  = the MLP + BLL `train_sets` (simulated `rate_unlabeled/lf` → `rate_train/hf`), scored on
-  `rate_validation/hf`; `tests/test_configs.py` checks the pair and the data. x-800: v2 (v1 before
-  the design point rename).
-- Box lr3e-3 v2 (2026-11-19): `mlp_bll.theta_absolute.lr3e-3.yaml` retrained (seed 0) after
-  `evt_1_val` grew to 1600 voxels, selecting on all of them (no `selection_max_design_points`);
-  seeds 1-2 stay v1. `tests/test_sweep_configs.py` lists such reruns in `RERUNS`.
-- RESuM on the box (2026-11-19): support network `mlp_bll.lf1.theta_absolute.lr3e-3.yaml` (the
-  chosen MLP + BLL, trained on `evt_train`, selected on all of `evt_validation`; named outside the
-  `mlp_bll.theta_absolute.*` sweep pattern), `predict` on `rate_unlabeled` in the
-  `theta_absolute` view, then `mfgp.mlp_bll_lf1.log.yaml` (learned noise) and
-  `.log.hetnoise.yaml` (binomial) on that view, scored on `rate_validation/hf`; the support
-  network itself is scored by `score.mlp_bll.lf1.theta_absolute.lr3e-3.yaml`.
+- MFGP without an event model: `mfgp.raw_lf.log.yaml` (`learned` noise) and
+  `mfgp.raw_lf.log.hetnoise.yaml` (`observation_noise: binomial`), levels = the MLP + BLL
+  `train_sets` (simulated `rate_unlabeled/lf` → `rate_train/hf`); `tests/test_configs.py`
+  checks the pair and the data.
+- A rerun of a sweep config with a new `_vN` (e.g. after a validation set changed) is listed in
+  `RERUNS` of `tests/test_sweep_configs.py`.
+- RESuM: support network `mlp_bll.lf1.<view>.<variant>.yaml` (trained on `evt_train`, named
+  outside the `mlp_bll.<view>.*` sweep pattern), `predict` on `rate_unlabeled` in the same view,
+  then `mfgp.mlp_bll_lf1.log.yaml` (learned noise) and `.log.hetnoise.yaml` (binomial) on that
+  view; the support network itself is scored by `score.mlp_bll.lf1.<view>.<variant>.yaml`.
 - MFGP count score (RESUM_FLEX ≥ 0596a45): an MFGP's own NLL is a rate density
   (`density_nll`), not comparable with the count NLL of event models and the binomial GP.
   Fits since then add `count_predictive` (binomial mixed over latent rate draws, no
-  observation noise) to `metrics.json`; earlier fits get it with `score.mfgp.<name>.yaml`
-  (box, 2026-12-01: the four `mfgp.*.log*` runs on `rate_validation/hf`).
+  observation noise) to `metrics.json`; earlier fits get it with `score.mfgp.<name>.yaml`.
 - `inference` points at the `predict` output; `evaluation` names held-out roles. Keep test
   roles out of `levels` and blinded until choices are final.
 - GP fitting time grows steeply with the number of voxels: run on a compute node
