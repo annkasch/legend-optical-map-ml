@@ -15,64 +15,48 @@ RESUM_FLEX `docs/configs.md` (models `docs/models.md`, Bayesian last layer
 | `train_sets` | Several role/fidelity sets for training (rate models: LF2 + HF, `docs/benchmark.md`) |
 | `output_directory` | New, empty path per run; bump `_vN` instead of overwriting |
 
-## Event-model training
+## Configs in `configs/`
 
-Examples: `configs/voxel_sets_x+365+485_y+315+435_z+297.5+452.5_5mm/mlp.yaml`, `configs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/mlp.yaml`
-(`mlp_bll`, `field_f*` for rate models).
+`configs/<dataset>/` holds the chosen configs and those of open work only; tested variants stay
+with their runs (each run folder keeps its own `train.yaml` / `stream.yaml` / `mfgp.yaml`,
+`experiment.json` and `score_*/score.yaml`) and in git history. Names: `<model>[.<data>].<view>.<variant>.yaml`
+(`mlp_bll.lf1.theta_absolute.lr3e-3.yaml` = MLP + BLL on LF1 only, view `theta_absolute`,
+learning rate 3e-3); a run's folder is the name with `.` → `_`. Box
+(`voxel_sets_x+300+500_y-100+100_z-100+100_5mm`):
+
+| Config | What |
+|---|---|
+| `mlp_bll.theta_absolute.lr3e-3.yaml` | MLP + BLL on LF2 + HF, the benchmark reference |
+| `mlp_bll.theta_absolute_los_mesh.lr3e-3.yaml` | the same on the view with line of sight (`docs/line-of-sight.md`) |
+| `mlp_bll.lf1.theta_absolute.lr3e-3.yaml` + `mfgp.mlp_bll_lf1.log.hetnoise.yaml` | RESuM: support network on LF1, MFGP on its mean |
+| `mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml` + `mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml` | RESuM with end_stage inputs (`docs/photon-store.md`) |
+| `mfgp.raw_lf.log.hetnoise.yaml` | MFGP without an event model |
+
+Photon store: `field_raw_mom.cos_lr3e-3_p40_b16384.yaml` (neural field, raw position + raw
+momentum) and its twins `_los_mesh`, `_stage` (extra store columns). x-800:
+`mlp_bll.theta_absolute.lr3e-3.yaml`, `mfgp.raw_lf.log.hetnoise.yaml`. Each scored model has a
+`score.<config>` on `rate_validation/hf`. `tests/test_configs.py` and `tests/test_field_configs.py`
+check that a twin differs from its base only in what its name says.
+
+## Event-model training
 
 - `train` reads `evt_train`, `evt_validation` (`lf_validation: true`) and `evt_test`
   (`test_fidelities: [lf]`, needs `unblind_test`). Set `hf_validation: false`: HF roles are GP
   levels and benchmark sets.
 - Checkpoints are selected on LF validation; `selection: bernoulli_log_loss` for natural
-  sampling (`average_precision` only for the mixup ablation). It weighs the voxel rate and the
+  sampling (`average_precision` only for mixup training, whose outputs are ranking scores). It weighs the voxel rate and the
   within-voxel separation alike: per voxel, the summed log loss = count NLL − within-voxel gain
   + a term of the data only.
 - MLP + BLL (`mlp_bll*.yaml`): `lr_schedule: {kind: cosine, final_fraction:
-  0.01}` and `n_passes: 20`. Seeds: one config (`seed0`), `--run-seed 1`, `2` for the others
-  (`docs/slurm.md`). Needs RESUM_FLEX ≥ c8d2c22.
-- Hyperparameter sweep of MLP + BLL with input (b) θ + raw vertex + momentum (2026-11-16):
-  `mlp_bll.theta_absolute.<variant>.yaml` changes one field of `mlp_bll.theta_absolute.yaml`
-  (v2): `w128`/`w512`, `d2`/`d5` (hidden_dims), `lr3e-4`/`lr3e-3`, `b8`/`b32`, `ev250`/`ev1500`,
-  `do10` (dropout 0.1); `n_passes` stays 20, so every variant sees the same photons. `n_events`
-  can't exceed the fewest photons of a training voxel (1500 LF). Each has
-  `score.mlp_bll.theta_absolute.<variant>.yaml`; `tests/test_sweep_configs.py` checks the
-  one-field rule. Combinations (box only, 2026-11-17) join their parts with `_`:
-  `lr3e-3_b8`, `lr3e-3_ev250`, `lr3e-3_d5`, `lr3e-3_w512` change the learning rate and one more
-  field; they and `lr3e-3` run with seeds 0-2 (`--run-seed`).
-- CNP + BLL with input (b) (`cnp_bll.theta_absolute.yaml`, box only, 2026-11-16): the MLP + BLL (b)
-  v2 config with a CNP encoder (latent 64, [128, 128], as the earlier `cnp.yaml`) and the CNP
-  context keys. Compared on LF validation only, where the context is the voxel's own first
-  labelled photons; HF benchmark voxels have none, so it has no score config.
-  `cnp_bll.mixup.theta_absolute.yaml` (v1) trains on class-aware mixup targets only
-  (`objective: single`, `mix_context: false`, as the earlier `cnp.mixup.yaml`): its outputs are
-  mixup scores, not probabilities, so it selects on `average_precision` and only its ranking
-  metrics count. `cnp_bll.mixup.recalibrated.theta_absolute.yaml` (v2) starts from v1's best
-  checkpoint (`initial_checkpoint`) and refits only the output layer on real photons (one stage,
-  `trainable: output_layer`, natural sampling, `bernoulli_log_loss`), so all its metrics compare
-  with the plain CNP.
-- Neural-field training settings on the box (options F1 stage 1, 2026-11-23): `field_f2.yaml` in
-  `configs/photon_x+300+500_y-100+100_z-100+100/` (stream, photon store) and in
-  `configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/` (LF2 + HF train, `theta_absolute` view,
-  the field ignores θ) is the old setting: constant learning rate 1e-3, 10 passes, Fourier
-  `max_frequency` 2. Variants `field_f2.<parts>.yaml` join parts with `_`: `cos` (cosine decay
-  to 0.01), `lr<x>`, `p<n>` (`n_passes`), `wd<x>` (`weight_decay`, AdamW, RESUM_FLEX ≥ 234b797); stream `cos`, `cos_p40`, `cos_p100` and the same with
-  `lr3e-3`, voxel `cos_p20`, `cos_lr3e-3_p20`. Weight decay (stage 1c, 2026-11-24): stream
-  `cos_lr3e-3_p{40,100}_wd{1e-2,1e-1,1}`. Each has `score.field_f2.<parts>.yaml` on
-  `rate_validation/hf`; `tests/test_field_configs.py` checks the naming rule.
-  Encoding variants (stream, 2026-11-23) `field_<enc>.<parts>.yaml` = `field_f2.<parts>.yaml` with
-  other encodings: `raw` = emission point unencoded (`encoding: {kind: none, columns: [0, 1, 2]}`),
-  `_mom` = raw momentum instead of spherical harmonics (`direction.encoding: momentum`);
-  `field_raw`, `field_f2_mom`, `field_raw_mom` (≈ an MLP on the six stream columns) separate the
-  position and direction encodings at the `cos_lr3e-3` recipe.
-  `field_raw_mom` also runs longer (`p100`, `p200`) and with smaller batches (`b<n>`, 2026-11-24);
-  without a `field_f2` twin the test compares it with `field_raw_mom.cos_lr3e-3`.
-  Fourier at the raw + raw recipe (options G, 2026-11-25): `field_f2.cos_lr3e-3_p40_b16384`, the
-  frequency scan `field_f1`, `field_f0p5` (`f<x>` = `max_frequency` x, `p` = decimal point; the
-  `n_frequencies: 8` octaves end at x) and `field_f2_mom` at the same parts.
+  0.01}` and `n_passes: 20` (RESUM_FLEX ≥ c8d2c22). `n_events` can't exceed the fewest photons
+  of a training voxel (1500 LF).
+- Seeds: one config writes `seed0`; `--run-seed 1`, `2` run the other seeds of the same config.
+- Neural field (`core.surrogates stream`, RESUM_FLEX `docs/stream.md`): `encoding` of the
+  emission point (`kind: none` = raw, or Fourier with `max_frequency`), `direction.encoding`
+  (`momentum` = raw, or `harmonics`); `training.weight_decay` uses AdamW (RESUM_FLEX ≥ 234b797).
 - Large validation sets: `selection_max_design_points: N` selects on a seeded subset (`validation_seed`;
   the full sets are still evaluated once at the end); `evaluation_threads: N` (same results;
   2.65 ms per 1000-event voxel on 1 thread, 0.9 ms on 16).
-- LBNL lists have no CNP test set; those runs evaluate train and validation only.
 - Rate models (`train_sets`: LF2 + HF, or `mlp_bll.lf1`) set `partitions.test: rate_test`:
   their test set is the blinded GP test, so the `score` stage refuses it without
   `unblind_test` (support models keep `evt_test`). `test_fidelities: []` keeps training from
@@ -92,22 +76,17 @@ Examples: `configs/voxel_sets_x+365+485_y+315+435_z+297.5+452.5_5mm/mlp.yaml`, `
 
 ## GP runs (`mfgp`, `binomial`)
 
-Example: `configs/voxel_sets_x+365+485_y+315+435_z+297.5+452.5_5mm/mfgp.yaml`, run after `predict` wrote the level-0 file.
+Example: `configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1.log.hetnoise.yaml`, run after
+`predict` wrote the level-0 file.
 
 - `levels` from lowest to highest fidelity; the last is predicted. Typical: `model_mean` of
-  the MLP on `rate_unlabeled/lf`, then `observed_fraction` of `rate_train/hf`. Variants:
-  `mfgp.log` (log space), `mfgp.raw_lf.log` (simulated LF fraction as level 0), `*.hetnoise`
-  (per-voxel binomial noise), `binomial` (count GP; `.mlp`, `.mlp_lf2`: MLP covariate).
-- MFGP without an event model: `mfgp.raw_lf.log.yaml` (`learned` noise) and
-  `mfgp.raw_lf.log.hetnoise.yaml` (`observation_noise: binomial`), levels = the MLP + BLL
-  `train_sets` (simulated `rate_unlabeled/lf` → `rate_train/hf`); `tests/test_configs.py`
-  checks the pair and the data.
-- A rerun of a sweep config with a new `_vN` (e.g. after a validation set changed) is listed in
-  `RERUNS` of `tests/test_sweep_configs.py`.
-- RESuM: support network `mlp_bll.lf1.<view>.<variant>.yaml` (trained on `evt_train`, named
-  outside the `mlp_bll.<view>.*` sweep pattern), `predict` on `rate_unlabeled` in the same view,
-  then `mfgp.mlp_bll_lf1.log.yaml` (learned noise) and `.log.hetnoise.yaml` (binomial) on that
-  view; the support network itself is scored by `score.mlp_bll.lf1.<view>.<variant>.yaml`.
+  the MLP on `rate_unlabeled/lf`, then `observed_fraction` of `rate_train/hf`. Name parts:
+  `log` (log space), `raw_lf` (simulated LF fraction as level 0), `hetnoise` (per-voxel binomial
+  noise, `observation_noise: binomial`; else `learned`); `binomial.*` = count GP.
+- MFGP without an event model (`mfgp.raw_lf.log.hetnoise.yaml`): levels = the MLP + BLL
+  `train_sets` (simulated `rate_unlabeled/lf` → `rate_train/hf`).
+- RESuM: support network `mlp_bll.lf1.<view>.<variant>.yaml` (trained on `evt_train`),
+  `predict` on `rate_unlabeled` in the same view, then the MFGP on that view.
 - MFGP count score (RESUM_FLEX ≥ 0596a45): an MFGP's own NLL is a rate density
   (`density_nll`), not comparable with the count NLL of event models and the binomial GP.
   Fits since then add `count_predictive` (binomial mixed over latent rate draws, no

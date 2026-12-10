@@ -2,8 +2,9 @@
 
 Run and data folders under `outputs/` are grouped by the data set they were built from; the
 configs that make them sit in `configs/<same folder>/` with short names: `data.yaml`,
-`photons.yaml`, `benchmark.yaml`, one file per model (`mlp.yaml`, `mlp_bll.yaml`,
-`binomial.mlp_lf2.yaml`, `mfgp.log.yaml`, `field_f4.yaml`). A run config lives in the folder
+`photons.yaml`, `benchmark.yaml`, one file per model (`mlp_bll.theta_absolute.lr3e-3.yaml`,
+`mfgp.raw_lf.log.hetnoise.yaml`, `field_raw_mom.cos_lr3e-3_p40_b16384.yaml`; naming in
+`run-config.md`). A run config lives in the folder
 of its training data, like its run (`tests/test_configs.py` checks both).
 
 ```
@@ -31,8 +32,8 @@ outputs/
 - Model names omit the dataset; GP models start with their type (`binomial_mlp_lf2_hf`,
   `mfgp_mlp_hf_log`). A different model (another noise model, input or architecture:
   `mfgp_mlp_hf_log_hetnoise`, `cnp_mixup`, `field_f4`) gets its own folder; so does a
-  hyperparameter-sweep variant (`mlp_bll_theta_absolute_w512`, from
-  `mlp_bll.theta_absolute.w512.yaml`).
+  hyperparameter variant (`mlp_bll_theta_absolute_lr3e-3`, from
+  `mlp_bll.theta_absolute.lr3e-3.yaml`).
 - **Versions are subfolders** `vN`: a rerun of the same model with new settings is the next
   version, e.g. `mlp_bll/v1` (LF train) and `mlp_bll/v2` (LF2 + HF train),
   `mfgp_mlp_hf_log/v2` (GP_val split 250/250). A new version never overwrites an old one.
@@ -43,7 +44,7 @@ outputs/
 - An added evaluation of a finished run (RESUM_FLEX `within_point`) is not a new run: it
   writes into the run's folder, next to its read-out (`within_point.json`, arrays, plot), and
   leaves the run's own files unchanged. Config: `configs/<dataset>/<stage>.<model>.yaml`, e.g.
-  `within_point.mlp_bll.yaml`.
+  `within_point.mlp_bll.theta_absolute.lr3e-3.yaml`.
 - The residual learnability test (RESUM_FLEX `residual`) needs a new directory: it writes to
   `<run>/residual_test/`; config `residual.<model>.yaml`. Likewise the benchmark score of an
   event model (RESUM_FLEX `score`): `<run>/score_<partition>_<fidelity>/`, config
