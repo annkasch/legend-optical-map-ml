@@ -21,6 +21,7 @@ Start of a task: load only what the task needs, using the table below. It lists 
 | Training or GP run config | `docs/run-config.md`, then RESUM_FLEX `docs/configs.md` | `configs/` |
 | Homogeneous campaign, neural field | `docs/photon-store.md` | `photon_store.py`, `photon_loader.py`, `photon_path.py` |
 | Line-of-sight inputs (geometry file, store sidecars, voxel-view columns) | `docs/line-of-sight.md` | `line_of_sight.py`, `scripts/extract_geometry.py` |
+| Which inputs were tried, their configs and results | `docs/input-experiments.md` | `configs/<dataset>/` |
 | Per-photon truth (repeated photons) | `docs/datasets.md` | `repeat_photons.py` |
 | Compare models, which data a model trains on | `docs/benchmark.md` | `benchmark.py`, `configs/<dataset>/benchmark.yaml` |
 | Summary of one finished run (all its results) | `docs/run-summary.md` | `run_summary.py` |

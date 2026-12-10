@@ -1,11 +1,7 @@
 # Line-of-sight inputs
 
 Per-photon inputs from the detector geometry: what the photon's straight ray meets first.
-Motivation (box `x+300+500_y-100+100_z-100+100`, repeated-photon truth): the true detection
-probability has a bright group (rays that reach a fibre directly) and a dim group (rays that
-end in Ge, copper or open LAr); the surrogates on raw position and direction blur the two.
-A boosted tree on 1M store photons reached learned fraction 0.11 from raw inputs and 0.74
-with these columns (surrogates 0.57).
+Configs that use them and their results: `docs/input-experiments.md`.
 
 ## Geometry file
 
@@ -31,8 +27,7 @@ the simulation, so light that hits it is partly re-emitted. Such a geometry has 
 Box campaign: `outputs/repeat_box_x+300+500_y-100+100_z-100+100/geometry_near_box.json`
 (`l1000.gdml`, centre (400, 0) mm, radius 700 mm, z ±1500 mm); with meshes
 `geometry_near_box_mesh.json` + `geometry_near_box_mesh.meshes.npz` (same parts, 1.13M
-triangles, 41 MB). On the 5000 repeated photons, 83 % of the rays that met a box meet no opaque solid
-with the exact shapes (fibre 38 %, wall 26 %, Ge 11 %; PEN 8 %, still opaque solid 17 %).
+triangles, 41 MB).
 
 ## Columns
 
@@ -64,8 +59,7 @@ shard; Slurm: `scripts/slurm/line_of_sight.sbatch`. The loader reads them with
 `event_source_options: {in_memory: true, extra_columns: los}` (`docs/photon-store.md`); the
 field then has `dim_phi: 15` and takes the 9 columns unencoded (RESUM_FLEX field: "all other
 phi columns enter unencoded"). Box store: sidecars `los` (box geometry, 9 columns) and
-`los_mesh` (mesh geometry, 10 columns, `dim_phi: 16`); fields
-`field_raw_mom.cos_lr3e-3_p40_b16384_los.yaml` and `..._los_mesh.yaml`.
+`los_mesh` (mesh geometry, 10 columns, `dim_phi: 16`).
 
 A stream run with them has no voxel evaluation during training (selected on the store's
 validation photons); it is scored on a voxel view with the same columns (below) and on the
@@ -93,10 +87,6 @@ Moved donor photons (score `donors`, `transfer_events`) get new absolute positio
 columns are traced again there, on all CPUs of the job (about 1200 photons per second per
 core; 5M photons ≈ 2 min on 32 cores).
 
-Box (`voxel_sets_x+300+500_y-100+100_z-100+100_5mm`): view `theta_absolute_los` (box geometry,
-event-cache columns `los`) and `theta_absolute_los_mesh` (mesh geometry, columns `los_mesh`),
-each with an MLP + BLL twin (`mlp_bll.theta_absolute_los[_mesh].lr3e-3.yaml`) and the score
-configs of the MLP and of the field with the same columns. Exact shapes raise the learned
-fraction on the repeated photons from 0.805 / 0.808 to 0.875 / 0.872 (MLP / field); the voxel
-NLL (`benchmark.yaml`) is unchanged within noise, the field with meshes predicts the rate
-+5.5 % too high (2026-12-05).
+Box (`voxel_sets_x+300+500_y-100+100_z-100+100_5mm`): event-cache columns `los` (box
+geometry) and `los_mesh` (mesh geometry), read by views `theta_absolute_los` and
+`theta_absolute_los_mesh`.
