@@ -3,7 +3,7 @@
 Run and data folders under `outputs/` are grouped by the data set they were built from; the
 configs that make them sit in `configs/<same folder>/` with short names: `data.yaml`,
 `photons.yaml`, `benchmark.yaml`, one file per model (`mlp_bll.theta_absolute.lr3e-3.yaml`,
-`mfgp.raw_lf.log.hetnoise.yaml`, `field_raw_mom.cos_lr3e-3_p40_b16384.yaml`; naming in
+`mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml`, `field_raw_mom.cos_lr3e-3_p40_b16384.yaml`; naming in
 `run-config.md`). A run config lives in the folder
 of its training data, like its run (`tests/test_configs.py` checks both).
 

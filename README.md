@@ -12,8 +12,8 @@ specific to the optical-map application:
 - `configs/`: one folder per dataset with its data YAML (box voxel campaign
   `voxel_sets_x+300+500_y-100+100_z-100+100_5mm`, its homogeneous photon store, the LBNL set
   `voxel_sets_x-800-600_y+50+250_z+400+600_5mm`, Ian Wang's centered box) and the chosen model
-  configs: MLP with a Bayesian last layer (`mlp_bll`), RESuM (`mlp_bll.lf1` + MFGP), MFGP on the
-  simulated LF fraction, the neural field on the photon store (`field_raw_mom`), each with its
+  configs: MLP with a Bayesian last layer (`mlp_bll`), RESuM (`mlp_bll.lf1` + MFGP, with end_stage
+  inputs), the neural field on the photon store (`field_raw_mom`), each with its
   benchmark `score.*` config ([run configs](docs/run-config.md), [benchmark](docs/benchmark.md)).
 - `scripts/slurm/`: Perlmutter job scripts for individual stages and dependent pipelines.
 - `docs/`: one short file per topic, listed in the routing table of [CLAUDE.md](CLAUDE.md).
@@ -48,13 +48,13 @@ from another checkout is not required.
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 B=voxel_sets_x+300+500_y-100+100_z-100+100_5mm
 # 1. Train an event model; the data are prepared (or updated) from data_config first
-.venv/bin/python -m core.surrogates train configs/$B/mlp_bll.lf1.theta_absolute.lr3e-3.yaml
+.venv/bin/python -m core.surrogates train configs/$B/mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml
 # 2. Mean predicted p for the unlabeled LF voxels (rate_unlabeled)
 .venv/bin/python -m core.surrogates predict \
-    outputs/$B/event_learning/mlp_bll_lf1_theta_absolute_lr3e-3/v1/seed0/checkpoints/best \
-    outputs/$B/data/views/theta_absolute rate_unlabeled --threads 8
+    outputs/$B/event_learning/mlp_bll_lf1_theta_absolute_stage_lr3e-3/v1/seed0/checkpoints/best \
+    outputs/$B/data/views/theta_absolute_stage rate_unlabeled --threads 8
 # 3. Two-level GP: network mean -> observed HF fraction
-.venv/bin/python -m core.surrogates mfgp configs/$B/mfgp.mlp_bll_lf1.log.hetnoise.yaml
+.venv/bin/python -m core.surrogates mfgp configs/$B/mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml
 ```
 
 On Perlmutter, create the Slurm log directory and submit each step from the repository root:
@@ -68,8 +68,8 @@ To submit training, mean prediction, and GP fitting as dependent jobs, use:
 
 ```bash
 scripts/slurm/submit_surrogate_pipeline.sh \
-  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mlp_bll.lf1.theta_absolute.lr3e-3.yaml \
-  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1.log.hetnoise.yaml \
+  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml \
+  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml \
   -q regular -t 01:00:00
 ```
 

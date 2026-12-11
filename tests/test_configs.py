@@ -142,24 +142,6 @@ def test_stream_transform_mismatch_is_detected(tmp_path):
     assert stream_transform_mismatch(run(tmp_path / "out", {**transform, "cylindrical": {}}))
 
 
-@pytest.mark.parametrize(
-    "dataset",
-    ["voxel_sets_x-800-600_y+50+250_z+400+600_5mm", "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"],
-)
-def test_raw_lf_mfgp_uses_binomial_noise_and_the_mlp_bll_training_data(dataset):
-    """mfgp.raw_lf.log.hetnoise.yaml: no event model, binomial noise, the MLP + BLL's data."""
-    from schemas.surrogates import load_mfgp_config, load_surrogate_config
-
-    folder = CONFIGS / dataset
-    gp = load_mfgp_config(folder / "mfgp.raw_lf.log.hetnoise.yaml")
-    assert gp.observation_noise == "binomial"
-    assert all(level.source == "observed_fraction" for level in gp.levels)
-    mlp = load_surrogate_config(folder / "mlp_bll.theta_absolute.lr3e-3.yaml")
-    gp_data = [(level.partition, level.fidelity) for level in gp.levels]
-    assert gp_data == [(s.partition, s.fidelity) for s in mlp.train_sets]
-    assert [(e.partition, e.fidelity) for e in gp.evaluation] == [("rate_validation", "hf")]
-
-
 def test_mesh_line_of_sight_view_and_its_mlp_bll_twin():
     """View theta_absolute_los_mesh = theta_absolute + line of sight with the mesh geometry
     (10 columns); mlp_bll.theta_absolute_los_mesh.lr3e-3 = mlp_bll.theta_absolute.lr3e-3 on that
@@ -195,37 +177,10 @@ def test_mesh_line_of_sight_view_and_its_mlp_bll_twin():
     assert {k for k in a if a[k] != b[k]} == {"run", "output_directory"}
 
 
-def test_resum_lf1_support_network_and_its_mfgp():
-    """RESuM: mlp_bll.lf1.theta_absolute.lr3e-3.yaml + mfgp.mlp_bll_lf1.log.hetnoise.yaml."""
-    from schemas.surrogates import load_mfgp_config, load_score_config, load_surrogate_config
-
-    folder = CONFIGS / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
-    chosen = load_surrogate_config(folder / "mlp_bll.theta_absolute.lr3e-3.yaml")
-    lf1 = load_surrogate_config(folder / "mlp_bll.lf1.theta_absolute.lr3e-3.yaml")
-    a, b = lf1.model_dump(mode="json"), chosen.model_dump(mode="json")
-    # same model, training and selection; only the training data and the output differ
-    assert {k for k in a if a[k] != b[k]} == {"train_sets", "partitions", "output_directory"}
-    assert not lf1.train_sets
-    assert lf1.partitions["train"] == "evt_train"
-    assert lf1.partitions["validation"] == "evt_validation"
-    score = load_score_config(folder / "score.mlp_bll.lf1.theta_absolute.lr3e-3.yaml")
-    assert score.run == lf1.output_directory
-    assert score.output_directory == lf1.output_directory / "score_rate_validation_hf"
-
-    gp = load_mfgp_config(folder / "mfgp.mlp_bll_lf1.log.hetnoise.yaml")
-    assert gp.observation_noise == "binomial"
-    low, high = gp.levels
-    assert (low.source, low.partition, low.fidelity) == ("model_mean", "rate_unlabeled", "lf")
-    assert low.inference == lf1.output_directory / "inference/best/rate_unlabeled_lf.npz"
-    assert (high.source, high.partition, high.fidelity) == ("observed_fraction", "rate_train", "hf")
-    assert gp.data_directory == lf1.data_directory  # the view the run predicts on
-    assert [(e.partition, e.fidelity) for e in gp.evaluation] == [("rate_validation", "hf")]
-
-
-def test_stage_view_its_support_network_and_mfgp():
-    """View theta_absolute_stage = theta_absolute + end_stage; the RESuM support network on it is
-    its theta_absolute twin on that view; the stage MFGP is the lf1 MFGP with the stage support
-    network as level 0."""
+def test_stage_resum_support_network_and_its_mfgp():
+    """RESuM with stage inputs: view theta_absolute_stage = theta_absolute + end_stage; the support
+    network is the chosen MLP + BLL on that view, trained on LF1 (evt_train) only; the MFGP takes
+    its mean on rate_unlabeled as level 0 and the HF observed fraction as level 1."""
     from schemas.surrogates import load_mfgp_config, load_score_config, load_surrogate_config
 
     from legend_optical_map_ml.config import load_optical_config
@@ -238,38 +193,31 @@ def test_stage_view_its_support_network_and_mfgp():
     assert stage.phi.photon_path.name == "stage"
     assert stage.phi.model_copy(update={"photon_path": None}) == plain.phi
     assert feature_info(stage)["phi"]["names"] == ["x", "y", "z", "px", "py", "pz", *COLUMNS]
-    base = load_surrogate_config(folder / "mlp_bll.lf1.theta_absolute.lr3e-3.yaml")
+    chosen = load_surrogate_config(folder / "mlp_bll.theta_absolute.lr3e-3.yaml")
     lf1 = load_surrogate_config(folder / "mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml")
-    a, b = lf1.model_dump(mode="json"), base.model_dump(mode="json")
-    assert {k for k in a if a[k] != b[k]} == {"data_directory", "output_directory"}
+    a, b = lf1.model_dump(mode="json"), chosen.model_dump(mode="json")
+    # same model, training and selection; only the view, training data and output differ
+    assert {k for k in a if a[k] != b[k]} == {
+        "data_directory", "train_sets", "partitions", "output_directory"}
+    assert not lf1.train_sets
+    assert lf1.partitions["train"] == "evt_train"
+    assert lf1.partitions["validation"] == "evt_validation"
     assert lf1.data_directory == stage.output_directory
     assert lf1.output_directory.parts[-3:] == (
         "mlp_bll_lf1_theta_absolute_stage_lr3e-3", "v1", "seed0")
-    old = load_mfgp_config(folder / "mfgp.mlp_bll_lf1.log.hetnoise.yaml")
-    new = load_mfgp_config(folder / "mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml")
-    a, b = new.model_dump(mode="json"), old.model_dump(mode="json")
-    assert {k for k in a if a[k] != b[k]} == {"levels", "data_directory", "output_directory"}
-    assert new.levels[0].inference == lf1.output_directory / "inference/best/rate_unlabeled_lf.npz"
-    assert new.levels[1] == old.levels[1]
-    assert new.data_directory == lf1.data_directory
+
+    gp = load_mfgp_config(folder / "mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml")
+    assert gp.observation_noise == "binomial"
+    low, high = gp.levels
+    assert (low.source, low.partition, low.fidelity) == ("model_mean", "rate_unlabeled", "lf")
+    assert low.inference == lf1.output_directory / "inference/best/rate_unlabeled_lf.npz"
+    assert (high.source, high.partition, high.fidelity) == ("observed_fraction", "rate_train", "hf")
+    assert gp.data_directory == lf1.data_directory  # the view the run predicts on
+    assert [(e.partition, e.fidelity) for e in gp.evaluation] == [("rate_validation", "hf")]
     score = load_score_config(folder / "score.mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml")
-    assert score.run == new.output_directory
-    assert score.output_directory == new.output_directory / "score_rate_validation_hf"
-
-
-@pytest.mark.parametrize(
-    "mfgp", ["raw_lf.log.hetnoise", "mlp_bll_lf1.log.hetnoise", "mlp_bll_lf1_stage.log.hetnoise"]
-)
-def test_box_mfgp_score_configs_score_their_run_on_rate_validation_hf(mfgp):
-    """score.mfgp.<name>.yaml: count score of mfgp.<name>.yaml on its evaluation set."""
-    from schemas.surrogates import load_mfgp_config, load_score_config
-
-    folder = CONFIGS / "voxel_sets_x+300+500_y-100+100_z-100+100_5mm"
-    fit = load_mfgp_config(folder / f"mfgp.{mfgp}.yaml")
-    score = load_score_config(folder / f"score.mfgp.{mfgp}.yaml")
-    assert score.run == fit.output_directory
-    assert score.output_directory == fit.output_directory / "score_rate_validation_hf"
-    assert score.sets == [f"{e.partition}/{e.fidelity}" for e in fit.evaluation]
+    assert score.run == gp.output_directory
+    assert score.output_directory == gp.output_directory / "score_rate_validation_hf"
+    assert score.sets == ["rate_validation/hf"]
     assert (score.donors, score.checkpoints) == (None, ["best"])  # an MFGP takes neither
 
 

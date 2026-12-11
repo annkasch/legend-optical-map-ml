@@ -28,8 +28,8 @@ lowered with `scontrol` but usually not raised.
 
 ```bash
 scripts/slurm/submit_surrogate_pipeline.sh \
-  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mlp_bll.lf1.theta_absolute.lr3e-3.yaml \
-  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1.log.hetnoise.yaml \
+  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml \
+  configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml \
   -q regular -t 01:00:00
 ```
 

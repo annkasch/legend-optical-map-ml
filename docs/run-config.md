@@ -17,10 +17,11 @@ RESUM_FLEX `docs/configs.md` (models `docs/models.md`, Bayesian last layer
 
 ## Configs in `configs/`
 
-`configs/<dataset>/` holds the chosen configs and those of open work only; tested variants stay
+`configs/<dataset>/` holds the chosen configs only (per experiment the one chosen to proceed
+with, or its best model); tested variants stay
 with their runs (each run folder keeps its own `train.yaml` / `stream.yaml` / `mfgp.yaml`,
 `experiment.json` and `score_*/score.yaml`) and in git history. Names: `<model>[.<data>].<view>.<variant>.yaml`
-(`mlp_bll.lf1.theta_absolute.lr3e-3.yaml` = MLP + BLL on LF1 only, view `theta_absolute`,
+(`mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml` = MLP + BLL on LF1 only, view `theta_absolute_stage`,
 learning rate 3e-3); a run's folder is the name with `.` → `_`. Box
 (`voxel_sets_x+300+500_y-100+100_z-100+100_5mm`):
 
@@ -28,15 +29,12 @@ learning rate 3e-3); a run's folder is the name with `.` → `_`. Box
 |---|---|
 | `mlp_bll.theta_absolute.lr3e-3.yaml` | MLP + BLL on LF2 + HF, the benchmark reference |
 | `mlp_bll.theta_absolute_los_mesh.lr3e-3.yaml` | the same on the view with line of sight (`docs/line-of-sight.md`) |
-| `mlp_bll.lf1.theta_absolute.lr3e-3.yaml` + `mfgp.mlp_bll_lf1.log.hetnoise.yaml` | RESuM: support network on LF1, MFGP on its mean |
-| `mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml` + `mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml` | RESuM with end_stage inputs (`docs/photon-store.md`) |
-| `mfgp.raw_lf.log.hetnoise.yaml` | MFGP without an event model |
+| `mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml` + `mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml` | RESuM: support network on LF1 with end_stage inputs (`docs/photon-store.md`), MFGP on its mean |
 
 Photon store: `field_raw_mom.cos_lr3e-3_p40_b16384.yaml` (neural field, raw position + raw
-momentum) and its twins `_los_mesh`, `_stage` (extra store columns). x-800:
-`mlp_bll.theta_absolute.lr3e-3.yaml`, `mfgp.raw_lf.log.hetnoise.yaml`. Each scored model has a
+momentum). x-800: `mlp_bll.theta_absolute.lr3e-3.yaml`. Each scored model has a
 `score.<config>` on `rate_validation/hf`. `tests/test_configs.py` and `tests/test_field_configs.py`
-check that a twin differs from its base only in what its name says.
+check that a config differs from the reference MLP + BLL only in what its name says.
 
 ## Event-model training
 
@@ -76,14 +74,14 @@ check that a twin differs from its base only in what its name says.
 
 ## GP runs (`mfgp`, `binomial`)
 
-Example: `configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1.log.hetnoise.yaml`, run after
+Example: `configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml`, run after
 `predict` wrote the level-0 file.
 
 - `levels` from lowest to highest fidelity; the last is predicted. Typical: `model_mean` of
   the MLP on `rate_unlabeled/lf`, then `observed_fraction` of `rate_train/hf`. Name parts:
   `log` (log space), `raw_lf` (simulated LF fraction as level 0), `hetnoise` (per-voxel binomial
   noise, `observation_noise: binomial`; else `learned`); `binomial.*` = count GP.
-- MFGP without an event model (`mfgp.raw_lf.log.hetnoise.yaml`): levels = the MLP + BLL
+- MFGP without an event model (`raw_lf`): levels = the MLP + BLL
   `train_sets` (simulated `rate_unlabeled/lf` → `rate_train/hf`).
 - RESuM: support network `mlp_bll.lf1.<view>.<variant>.yaml` (trained on `evt_train`),
   `predict` on `rate_unlabeled` in the same view, then the MFGP on that view.
