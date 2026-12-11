@@ -53,6 +53,9 @@ from a `tier` column (`lf`/`hf`) or the entry's `fidelity`. `x_mm`, `y_mm`, `z_m
 are the exact voxel centre (else parsed from the file name). Assignments are used as given; a
 CSV or a raw file may appear only once (don't add `voxels_all.csv` next to its parts).
 `fractions` on a manifest splits it seeded, e.g. `{rate_validation: 0.5, rate_test: 0.5}`.
+While the settings stay the same, files of the saved `split.manifest` keep their role and only
+new files are assigned, so excluding or adding a file moves no other voxel between roles (as
+for `sources`).
 
 Splitting keeps whole voxels together and is seeded per folder; with `sources` or `manifests`
 the role assignment is the split, so only `split.seed` and `split.manifest` apply. A voxel

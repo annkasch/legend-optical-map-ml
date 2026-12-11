@@ -65,6 +65,51 @@ def test_single_role_manifests_keep_their_settings(tmp_path):
     assert "seed" not in json.loads(c.split.manifest.read_text())["settings"]
 
 
+def test_excluding_or_adding_a_file_keeps_the_other_roles(tmp_path):
+    """Automatic preparation updates the manifest; saved roles of the other files stay."""
+    fractions = {"fractions": {"rate_validation": 0.5, "rate_test": 0.5}}
+    c = config(tmp_path, fractions)
+    prepare_optical_data(c, workers=1)
+    before = roles(c)
+    hf = sorted(name for name in before if name.startswith("hf/"))
+    excluded = c.model_copy(deep=True)
+    excluded.source.exclude_files = [hf[0].rsplit("/", 1)[-1]]
+    prepare_optical_data(excluded, update_manifest=True, workers=1)
+    after = roles(excluded)
+    assert hf[0] not in after
+    assert after == {name: role for name, role in before.items() if name != hf[0]}
+    # A new file joins the most underfilled role; nobody else moves.
+    root, csv_path = tmp_path / "sims", tmp_path / "val.csv"
+    with csv_path.open() as stream:
+        listed = [root.parent / row["stp_file"] for row in csv.DictReader(stream)]
+    write_manifest(csv_path, [*listed, fixture_file(root, "hf", 30, (2.0, 0.1, 0.2))], "hf")
+    prepare_optical_data(excluded, update_manifest=True, workers=1)
+    grown = roles(excluded)
+    assert {name: grown[name] for name in after} == after
+    (new,) = set(grown) - set(after)
+    assert grown[new] == before[hf[0]]  # the role that lost a file is the underfilled one
+
+
+def test_saved_roles_crossing_one_voxel_fail():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from legend_optical_map_ml.config import ThetaConfig
+    from legend_optical_map_ml.split import _manifest_assignments
+
+    source = ManifestSource(path="v.csv", fractions={"rate_validation": 0.5, "rate_test": 0.5})
+    cfg = SimpleNamespace(
+        theta=ThetaConfig(), split=SimpleNamespace(seed=0),
+        source=SimpleNamespace(manifests=[source]),
+    )
+    runs = [SimpleNamespace(file=f"hf/{i}", nominal_center=np.zeros(3), role=None, source=0,
+                            fidelity="hf") for i in range(2)]  # one position, two files
+    saved = {"hf/0": "rate_validation", "hf/1": "rate_test"}
+    with pytest.raises(ValueError, match="cross roles"):
+        _manifest_assignments(runs, cfg, saved)
+
+
 def test_manifest_needs_exactly_one_assignment(tmp_path):
     with pytest.raises(ValueError, match="exactly one of role, fractions or counts"):
         ManifestSource(path=tmp_path / "a.csv")

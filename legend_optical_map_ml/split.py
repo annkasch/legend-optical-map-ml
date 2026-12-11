@@ -175,21 +175,29 @@ def assign_manifest_roles(runs, config: OpticalDataConfig, *, update=False):
     """Use each file-list manifest's role directly, or split its rows by fractions/counts.
 
     Split manifests divide their voxel groups seeded by ``split.seed`` (one stream per
-    manifest), filling the most underfilled role first, as for role sources.
+    manifest), filling the most underfilled role first, as for role sources. While the
+    settings stay the same, files of the saved manifest keep their role; only new files are
+    assigned, so excluding or adding a file never moves other voxels between roles.
     """
     settings = {
         "manifests": [m.model_dump(mode="json") for m in config.source.manifests],
     }
     if any(m.role is None for m in config.source.manifests):
         settings["seed"] = config.split.seed
-    assignments = _manifest_assignments(runs, config)
     path = config.split.manifest
-    previous = {}
+    previous, old = {}, None
     if path.exists():
         old = json.loads(path.read_text())
         if old.get("version") != 1:
             raise ValueError("Unsupported split manifest version")
         previous = {r["file"]: r for r in old["files"]}
+    saved = (
+        {name: r["split"] for name, r in previous.items()}
+        if old is not None and old["settings"] == settings
+        else {}
+    )
+    assignments = _manifest_assignments(runs, config, saved)
+    if old is not None:
         current = {r.file: r for r in runs}
         changed = old["settings"] != settings or set(previous) != set(current) or any(
             previous[name]["fingerprint"] != run.fingerprint
@@ -235,8 +243,13 @@ def assign_manifest_roles(runs, config: OpticalDataConfig, *, update=False):
     return assignments, payload
 
 
-def _manifest_assignments(runs, config):
-    """Role per file: the manifest's role, or a seeded split of a fractions/counts manifest."""
+def _manifest_assignments(runs, config, saved=None):
+    """Role per file: the manifest's role, or a seeded split of a fractions/counts manifest.
+
+    saved: {file: role} of an earlier assignment with the same settings; a voxel group holding
+    such a file keeps that role, the other groups fill the most underfilled role.
+    """
+    saved = saved or {}
     assignments, pending = {}, {}
     for run in runs:
         if run.role is None:
@@ -249,6 +262,18 @@ def _manifest_assignments(runs, config):
         groups = voxel_groups(members, config)
         targets = role_targets(len(members), config.source.manifests[index])
         filled = np.zeros(len(ROLES), dtype=int)
+        new = []
+        for group in groups:
+            locked = {saved[r.file] for r in group if r.file in saved}
+            if len(locked) > 1:
+                raise ValueError("Equivalent voxel inputs cross roles; use a new manifest")
+            if locked:
+                role = locked.pop()
+                filled[ROLES.index(role)] += len(group)
+                assignments.update({r.file: role for r in group})
+            else:
+                new.append(group)
+        groups = new
         stream = np.random.default_rng(np.random.SeedSequence([config.split.seed, index]))
         for i in stream.permutation(len(groups)):
             # Most underfilled role first; zero-target roles never receive files.
