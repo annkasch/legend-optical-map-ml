@@ -17,8 +17,10 @@ event_model     ``score.json`` and ``<partition>_<fidelity>_<checkpoint>_predict
 
 From these arrays (hits k, trials n, predictive mean, 1/2/3 sigma intervals) every model gets
 the same metrics; see ``docs/benchmark.md``. All models must cover the same voxels in the same
-order. Compute is summed over the runs listed per model (``compute.json`` of RESUM_FLEX runs,
-or the ``compute`` entry of score/inference files).
+order: same counts, and same voxel centres where a model records them (event models: the score
+stage's ``_prediction.npz``; GPs: theta mapped back with the run's ``normalization.json``, for
+cartesian views). Compute is summed over the runs listed per model (``compute.json`` of
+RESUM_FLEX runs, or the ``compute`` entry of score/inference files).
 
 Writes ``report.md``, ``benchmark.csv``, ``benchmark.json`` and ``benchmark.png`` into
 ``output_directory``; a report is derived data and is rewritten on every call.
@@ -129,6 +131,7 @@ class VoxelPrediction:
     intervals: dict  # level -> (lower [B], upper [B]) of the hit fraction
     source: Path
     native: dict = field(default_factory=dict)  # the run's own crps / predictive_nll
+    centres: np.ndarray | None = None  # [B, 3] cartesian voxel centres in m; None: unknown
 
 
 def _rows(path: Path) -> list[dict]:
@@ -145,12 +148,42 @@ def _arrays(path: Path) -> dict:
         out = {key: a[key] for key in ("observed", "target_events", "mean")}
         out["intervals"] = {k: (a[f"lower_{k}"], a[f"upper_{k}"]) for k in LEVELS}
         out["hits"] = a["hits"] if "hits" in a.files else None
+        for key in ("theta", "probability_mean"):  # GP inputs; exact mean of event models
+            out[key] = a[key] if key in a.files else None
     if out["hits"] is None:  # MFGP files store fractions only
         exact = out["observed"] * out["target_events"]
         out["hits"] = np.rint(exact).astype(np.int64)
         if not np.allclose(out["hits"], exact, atol=1e-6):
             raise ValueError(f"{path}: observed * target_events is not an integer count")
     return out
+
+
+def _centres(values, count: int) -> np.ndarray | None:
+    """[B, 3] float centres, or None when ``values`` are not one 3-D point per voxel."""
+    if values is None:
+        return None
+    values = np.asarray(values, dtype=float)
+    return values if values.shape == (count, 3) else None
+
+
+def _gp_centres(run: Path, theta, count: int) -> np.ndarray | None:
+    """Voxel centres (m) of a GP evaluation: its normalized theta mapped back with the run's
+    normalization.json. None unless the run's data view has cartesian theta."""
+    norm, model = run / "normalization.json", run / "model.json"
+    if theta is None or not (norm.is_file() and model.is_file()):
+        return None
+    directory = json.loads(model.read_text()).get("config", {}).get("data_directory")
+    view = Path(directory) / "view.json" if directory else None
+    if view is None or not view.is_file():
+        return None
+    theta_config = json.loads(view.read_text()).get("config", {}).get("theta", {})
+    if theta_config.get("coordinates", "cartesian") != "cartesian":
+        return None
+    transform = json.loads(norm.read_text())["theta"]
+    physical = np.asarray(theta, dtype=float) * np.asarray(transform["scale"]) + np.asarray(
+        transform["offset"]
+    )
+    return _centres(physical, count)
 
 
 def _native(row: dict, *, count_nll: bool) -> dict:
@@ -198,16 +231,30 @@ def load_prediction(model: BenchmarkModel, partition: str, fidelity: str) -> Vox
             raise ValueError(
                 f"{report}: scored on {used} photons, the entry expects {model.event_inputs}"
             )
-        path = folder / f"{partition}_{fidelity}_{model.checkpoint}_predictive.npz"
+        name = f"{partition}_{fidelity}_{model.checkpoint}"
+        path = folder / f"{name}_predictive.npz"
         native = _native(rows[0], count_nll=True)
     a = _arrays(path)
+    count = len(a["mean"])
+    if model.kind == "event_model":
+        # The mean of the rate draws, exact; "mean" averages sampled count fractions.
+        mean = a["mean"] if a["probability_mean"] is None else a["probability_mean"]
+        coordinates = folder / f"{name}_prediction.npz"
+        centres = None
+        if coordinates.is_file():
+            with np.load(coordinates) as b:
+                if "coordinates" in b.files:
+                    centres = _centres(b["coordinates"], count)
+    else:  # GPs: the predictive mean of their own evaluation
+        mean, centres = a["mean"], _gp_centres(run, a["theta"], count)
     return VoxelPrediction(
         hits=np.asarray(a["hits"], dtype=np.int64),
         trials=np.asarray(a["target_events"], dtype=np.int64),
-        mean=np.asarray(a["mean"], dtype=float),
+        mean=np.asarray(mean, dtype=float),
         intervals=a["intervals"],
         source=path,
         native=native,
+        centres=centres,
     )
 
 
@@ -292,6 +339,23 @@ def model_compute(model: BenchmarkModel, config: BenchmarkConfig):
     )
 
 
+def check_positions(predictions: dict[str, VoxelPrediction], tolerance: float = 1e-6):
+    """All models with known voxel centres must hold the same centres in the same order (within
+    ``tolerance`` m); returns the labels of models without centres (counts checked only)."""
+    known = [(label, p) for label, p in predictions.items() if p.centres is not None]
+    for label, pred in known[1:]:
+        first_label, first = known[0]
+        deviation = np.abs(pred.centres - first.centres).max(axis=1)  # [B]
+        if (deviation > tolerance).any():
+            b = int(np.argmax(deviation))
+            raise ValueError(
+                f"{label} ({pred.source}) scores other voxel positions than {first_label} "
+                f"({first.source}): {int((deviation > tolerance).sum())} differ, e.g. voxel {b} "
+                f"at {pred.centres[b].tolist()} vs {first.centres[b].tolist()} m"
+            )
+    return [label for label, p in predictions.items() if p.centres is None]
+
+
 def run_benchmark(config: BenchmarkConfig) -> Path:
     """Score every model, write the report files and return the report path."""
     predictions = {
@@ -307,6 +371,7 @@ def run_benchmark(config: BenchmarkConfig) -> Path:
                 f"{label} ({pred.source}) does not score the same voxels in the same order as "
                 f"{first_label} ({first.source})"
             )
+    unchecked = check_positions(predictions)
     reference = voxel_nll(predictions[config.reference_label])
     results = []
     for model in config.models:
@@ -336,6 +401,7 @@ def run_benchmark(config: BenchmarkConfig) -> Path:
         mean_observed_rate=float(observed.mean()),
         mean_trials=float(first.trials.mean()),
         reference=config.reference_label,
+        positions_unchecked=unchecked,
         rate_unit=config.rate_unit,
         config=config.model_dump(mode="json"),
         code=code_block(),
@@ -386,6 +452,15 @@ def _report(summary: dict, config: BenchmarkConfig) -> str:
         f"rate {summary['mean_observed_rate']:.3e}, {summary['mean_trials']:.0f} photons per "
         f"voxel on average. Paired differences refer to **{summary['reference']}**.",
         "",
+    ]
+    if summary["positions_unchecked"]:
+        lines += [
+            "Voxel positions not checked (no cartesian centres recorded, counts checked only): "
+            + ", ".join(summary["positions_unchecked"])
+            + ".",
+            "",
+        ]
+    lines += [
         "| Model | NLL | ΔNLL | Pred. NLL | MAE | RMSE | CRPS | r | Bias % | "
         "Coverage 1σ / 2σ / 3σ | CPU-h | Core-h |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",

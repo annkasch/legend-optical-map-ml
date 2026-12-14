@@ -145,7 +145,8 @@ def test_mlp_bll_trains_and_predicts_on_event_only_view(tmp_path, kind):
     c = role_config(
         tmp_path,
         [
-            {"path": str(labeled), "fractions": {"evt_train": 0.5, "evt_validation": 0.5}},
+            {"path": str(labeled),
+             "fractions": {"evt_train": 1 / 3, "evt_validation": 1 / 3, "rate_validation": 1 / 3}},
             {"path": str(unlabeled), "fractions": {"rate_unlabeled": 1.0}},
         ],
         views={"emission": EMISSION},
@@ -167,7 +168,7 @@ def test_mlp_bll_trains_and_predicts_on_event_only_view(tmp_path, kind):
     output = run_experiment(config)
     metrics = json.loads((output / "metrics.json").read_text())
     validation = [m for m in metrics if m["split"] == "validation"]
-    assert validation and all(m["design_points"] == 3 for m in validation)
+    assert validation and all(m["design_points"] == 2 for m in validation)
     # Context-free inference on voxels the model never saw, with voxel ids and centres.
     path = predict_partition(output / "checkpoints" / "best", data, "rate_unlabeled")
     provider = OpticalDataset(data)
@@ -180,19 +181,20 @@ def test_mlp_bll_trains_and_predicts_on_event_only_view(tmp_path, kind):
         np.testing.assert_allclose(
             arrays["theta"], provider.theta("rate_unlabeled", "lf")[0], rtol=0, atol=1e-12
         )
-    # Score stage: donors from the scored set itself, never the voxel's own, moved into the voxel.
+    # Score stage on a held-out set (not the checkpoint-selection set): donors from the scored
+    # set itself, never the voxel's own, moved into the voxel.
     from core.surrogates.score_stage import run_score
     from schemas.surrogates import ScoreRunConfig
 
     scored = run_score(ScoreRunConfig(
-        run=output, sets=["evt_validation/lf"], donors="scored", seed=1,
-        output_directory=output / "score_evt_validation_lf",
+        run=output, sets=["rate_validation/lf"], donors="scored", seed=1,
+        output_directory=output / "score_rate_validation_lf",
     ))
     (row,) = json.loads((scored / "score.json").read_text())["rows"]
     record = row["event_inputs"]
     assert record["own_excluded"] and record["transfer"] == "provider transfer_events"
     assert all(d != i for i, d in enumerate(record["donor_index"]))
-    assert np.isfinite(row["predictive_nll"]) and row["design_points"] == 3
+    assert np.isfinite(row["predictive_nll"]) and row["design_points"] == 2
 
 
 def test_transfer_moves_absolute_donor_positions_into_the_target_voxel(tmp_path):

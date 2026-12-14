@@ -18,6 +18,9 @@ B, N = 40, 5000
 rng = np.random.default_rng(0)
 TRUE_P = rng.uniform(0.8e-3, 1.6e-3, B)
 HITS = rng.binomial(N, TRUE_P)
+CENTRES = rng.uniform(-0.1, 0.1, (B, 3)) + [0.4, 0.0, 0.0]  # voxel centres (m)
+SCALE, OFFSET = [0.05, 0.06, 0.07], [0.4, 0.01, -0.02]
+THETA = (CENTRES - OFFSET) / SCALE  # normalized GP inputs
 
 
 def _arrays(mean, *, hits=True):
@@ -45,8 +48,17 @@ def _runs(root):
     runs = {k: root / k for k in ("binomial_gp", "mfgp", "event_model")}
     for run in runs.values():
         run.mkdir(parents=True)
+    view = root / "view"  # the data view the binomial GP read: cartesian theta
+    view.mkdir()
+    (view / "view.json").write_text(json.dumps({"config": {"theta": {"coordinates": "cartesian"}}}))
+    (runs["binomial_gp"] / "model.json").write_text(
+        json.dumps({"config": {"data_directory": str(view)}})
+    )
+    (runs["binomial_gp"] / "normalization.json").write_text(
+        json.dumps({"theta": {"method": "standard", "offset": OFFSET, "scale": SCALE}})
+    )
     # Binomial GP: two evaluation sets, the benchmark set is the second one.
-    np.savez(runs["binomial_gp"] / "evaluation_1.npz", **_arrays(TRUE_P))
+    np.savez(runs["binomial_gp"] / "evaluation_1.npz", theta=THETA, **_arrays(TRUE_P))
     (runs["binomial_gp"] / "metrics.json").write_text(
         json.dumps(
             [
@@ -80,10 +92,13 @@ def _runs(root):
     )
     folder = runs["event_model"] / "score_rate_validation_hf"  # RESUM_FLEX score stage
     folder.mkdir(parents=True)
+    exact = 0.5 * (TRUE_P + TRUE_P.mean())  # mean of the rate draws; "mean" is sampled
     np.savez(
         folder / "rate_validation_hf_best_predictive.npz",
-        **_arrays(0.5 * (TRUE_P + TRUE_P.mean())),
+        probability_mean=exact,
+        **_arrays(exact * 1.01),
     )
+    np.savez(folder / "rate_validation_hf_best_prediction.npz", coordinates=CENTRES)
     row = dict(
         checkpoint="best",
         partition="rate_validation",
@@ -174,3 +189,27 @@ def test_missing_scoring_file_and_blinded_test(tmp_path):
         BenchmarkConfig(**{**raw, "models": raw["models"] * 2})
     with pytest.raises(ValidationError, match="slurm_job"):  # runs record compute.json
         BenchmarkConfig(**{**raw, "models": [{**raw["models"][0], "compute": [{"slurm_job": 1}]}]})
+
+
+def test_voxel_positions_and_exact_event_mean(tmp_path):
+    """Same counts at other voxel positions fail; models without centres are named."""
+    runs = _runs(tmp_path / "runs")
+    report = run_benchmark(_config(tmp_path, runs))
+    summary = json.loads((report.parent / "benchmark.json").read_text())
+    assert summary["positions_unchecked"] == ["MFGP"]  # no normalization or view recorded
+    assert "counts checked only): MFGP." in report.read_text()
+    event = {r["label"]: r for r in summary["models"]}["MLP + BLL"]["scores"]
+    exact = 0.5 * (TRUE_P + TRUE_P.mean())
+    assert event["count_nll"] == pytest.approx(-binom.logpmf(HITS, N, exact).mean())
+    swapped = THETA.copy()
+    swapped[[3, 7]] = swapped[[7, 3]]  # two voxels exchanged, counts untouched
+    np.savez(runs["binomial_gp"] / "evaluation_1.npz", theta=swapped, **_arrays(TRUE_P))
+    with pytest.raises(ValueError, match="other voxel positions.*2 differ"):
+        run_benchmark(_config(tmp_path, runs))
+    view = tmp_path / "runs" / "view" / "view.json"  # cylindrical theta: not compared
+    view.write_text(json.dumps({"config": {"theta": {"coordinates": "cylindrical"}}}))
+    report = run_benchmark(_config(tmp_path, runs))
+    assert json.loads((report.parent / "benchmark.json").read_text())["positions_unchecked"] == [
+        "GP",
+        "MFGP",
+    ]

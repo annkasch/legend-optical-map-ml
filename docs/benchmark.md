@@ -65,9 +65,14 @@ The tool only reads finished runs, so it is cheap (fine on a login node). Each e
 
 `compute` lists every run of the model's pipeline (`path:`): a run directory (`compute.json`)
 or a json file with a `compute` entry. Without it, the run's own records are used (event
-models: run plus score stage). All models must score the same voxels in the same order;
-`reference` names the model for the paired NLL difference. Test partitions need
-`unblind_test: true`.
+models: run plus score stage). All models must score the same voxels in the same order: same
+hits and photons, and the same voxel centres (within 1 µm) for every model that records them:
+event models in the score stage's `_prediction.npz` (`coordinates`), GPs as their evaluation
+`theta` mapped back with the run's `normalization.json` when the run's data view
+(`model.json` `data_directory`) has cartesian theta. Models without centres are checked by
+counts only and named in the report. Event models are scored with the exact mean of their rate
+draws (`probability_mean`), not the mean of the sampled count fractions. `reference` names the
+model for the paired NLL difference. Test partitions need `unblind_test: true`.
 
 `output_directory` receives `report.md` (table, definitions, runs), `benchmark.csv`,
 `benchmark.json` (with the resolved `config` and the `code` that wrote it, `outputs.md`) and
