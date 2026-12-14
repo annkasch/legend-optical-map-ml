@@ -2,7 +2,12 @@
 
 import hashlib
 import json
+import os
 import shutil
+import socket
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -223,6 +228,21 @@ def ensure_prepared_optical_data(config: OpticalDataConfig) -> Path:
     and raw-file stamp (name, size, mtime per file) reuses the data without touching the
     cache; any mismatch prepares again, reading only new or changed files.
     """
+    if _stale_views(config) is None:
+        return config.output_directory
+    # Jobs started together on a stale view (e.g. seeds) prepare once: the first rewrites,
+    # the others wait for it and reuse its result.
+    with preparation_lock(config.output_directory):
+        stale = _stale_views(config)
+        if stale is not None:
+            # A source change makes every view stale; a changed view alone rewrites only that
+            # view, with the split kept by the saved manifest.
+            prepare_optical_data(config, update_manifest=True, views=stale or None)
+    return config.output_directory
+
+
+def _stale_views(config: OpticalDataConfig) -> list[str | None] | None:
+    """Names of the views to rewrite ([]: all, the manifest is missing); None: all current."""
     stamp = source_stamp(config.source)
     stale = [
         name
@@ -231,11 +251,74 @@ def ensure_prepared_optical_data(config: OpticalDataConfig) -> Path:
                 and _view_complete(view.output_directory))
     ]
     if not stale and config.split.manifest.is_file():
-        return config.output_directory
-    # A source change makes every view stale; a changed view alone rewrites only that view,
-    # with the split kept by the saved manifest.
-    prepare_optical_data(config, update_manifest=True, views=stale or None)
-    return config.output_directory
+        return None
+    return stale
+
+
+LOCK_NAME = ".prepare.lock"
+LOCK_TIMES = dict(heartbeat=30.0, stale_after=600.0, poll=5.0)  # seconds
+
+
+@contextmanager
+def preparation_lock(directory: Path):
+    """Hold ``directory/.prepare.lock`` while preparing; other jobs wait for it.
+
+    The lock is a directory created atomically (works on every shared file system, also where
+    file locks do not reach across nodes). Its holder touches it every ``heartbeat`` seconds;
+    a lock untouched for ``stale_after`` seconds belongs to a killed job and is taken over;
+    waiters look every ``poll`` seconds (``LOCK_TIMES``).
+    """
+    heartbeat, stale_after, poll = (LOCK_TIMES[k] for k in ("heartbeat", "stale_after", "poll"))
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = directory / LOCK_NAME
+    announced = False
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            try:
+                age = time.time() - lock.stat().st_mtime
+            except FileNotFoundError:
+                continue  # released meanwhile
+            if age > stale_after:
+                # Rename first: of several waiters only one removes the stale lock.
+                dead = lock.with_name(f"{LOCK_NAME}.stale.{socket.gethostname()}.{os.getpid()}")
+                try:
+                    lock.rename(dead)
+                except OSError:
+                    continue
+                shutil.rmtree(dead, ignore_errors=True)
+                print(f"Took over {lock}: no heartbeat for {age:.0f} s", flush=True)
+                continue
+            if not announced:
+                try:
+                    owner = (lock / "owner.json").read_text().strip()
+                except OSError:
+                    owner = "another job"
+                print(f"Waiting for the preparation of {owner} ({lock})", flush=True)
+                announced = True
+            time.sleep(poll)
+    owner = dict(host=socket.gethostname(), pid=os.getpid(), started=time.time())
+    (lock / "owner.json").write_text(json.dumps(owner))
+    stop = threading.Event()
+
+    def beat():
+        while not stop.wait(heartbeat):
+            try:
+                os.utime(lock)
+            except OSError:
+                return
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield lock
+    finally:
+        stop.set()
+        thread.join()
+        shutil.rmtree(lock, ignore_errors=True)
 
 
 def _stamp_matches(out: Path, stamp) -> bool:

@@ -26,6 +26,12 @@ split. Compatible existing role assignments are kept; explicit split policies ta
 precedence; invalid inputs and conflicting voxel groups raise. Whether data were regenerated
 is recorded in the run's `experiment.json`.
 
+Jobs started together on stale data (e.g. several seeds after a YAML change) prepare once:
+the rebuild holds `output_directory/.prepare.lock` (a directory, created atomically, so it
+also works across nodes; `owner.json` names host and pid). The other jobs print whom they wait
+for, then find the views current and reuse them. The holder touches the lock every 30 s; a
+lock untouched for 10 min is left from a killed job and is taken over, no manual cleanup.
+
 ## What preparation computes
 
 - Label: `stp/optical/evtid` is matched to `vtx/evtid`; an event is 1 if any configured
