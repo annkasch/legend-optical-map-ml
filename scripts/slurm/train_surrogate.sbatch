@@ -28,7 +28,8 @@ case "$command" in
     *) echo "Unknown command '$command'; choose train, mfgp, binomial, within_point, residual or score." >&2; exit 2 ;;
 esac
 cd "$SLURM_SUBMIT_DIR"
-# Training is single-threaded (set in core.surrogates); evaluation_threads sets the eval pool.
+# torch threads: training_threads (training steps, last-layer fit; default 1) and
+# evaluation_threads (evaluation passes) in the run config; BLAS_THREADS below for numpy/GPs.
 threads=${BLAS_THREADS:-1}
 export OMP_NUM_THREADS=$threads OPENBLAS_NUM_THREADS=$threads MKL_NUM_THREADS=$threads
 python_exe=${RESUM_PYTHON:-.venv/bin/python}
