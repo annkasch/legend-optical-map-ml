@@ -8,11 +8,13 @@
 # executable path to override.
 # BLAS threads default to 1 (training); GP fits on thousands of voxels profit from more:
 #   BLAS_THREADS=32 sbatch scripts/slurm/train_surrogate.sbatch GP.yaml mfgp
-# Defaults: account m2676, debug QOS, 15 min. Override on the command line, e.g.
-#   sbatch -q regular -t 02:00:00 scripts/slurm/train_surrogate.sbatch CONFIG.yaml
+# Defaults: account m2676, shared QOS (32 CPUs = 16 cores, billed as such), 15 min. Set the
+# time on the command line, e.g.
+#   sbatch -t 02:00:00 scripts/slurm/train_surrogate.sbatch CONFIG.yaml
+# Quick checks (<= ~10 min) may use -q debug; debug and regular bill the whole node (docs/slurm.md).
 #SBATCH --account=m2676
 #SBATCH --constraint=cpu
-#SBATCH --qos=debug
+#SBATCH --qos=shared
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=32

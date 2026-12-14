@@ -3,13 +3,15 @@
 #   sbatch scripts/slurm/train_photon_field.sbatch configs/photon_<volume>/field_CONFIG.yaml
 # Uses the NERSC pytorch module (CUDA PyTorch) with RESUM_FLEX and this package on PYTHONPATH
 # (RESUM_FLEX checkout: RESUM_FLEX_ROOT if set, else the one installed into this checkout's
-# .venv by the README setup; RESUM_PYTHON overrides that interpreter). Several GPUs per node:
-#   sbatch --gpus-per-node=4 scripts/slurm/train_photon_field.sbatch CONFIG.yaml
+# .venv by the README setup; RESUM_PYTHON overrides that interpreter). All four GPUs of a node
+# (whole node, so regular QOS):
+#   sbatch -q regular -t HH:MM:SS --gpus-per-node=4 scripts/slurm/train_photon_field.sbatch CONFIG.yaml
 # runs one rank per GPU with torchrun (DistributedDataParallel).
-# Defaults: account m2676, debug QOS, 15 min, 1 GPU. Real runs: -q regular -t HH:MM:SS.
+# Defaults: account m2676, shared QOS (1 GPU + 32 CPUs = a quarter node, billed as such), 15 min;
+# -t HH:MM:SS for longer runs, -q debug only for quick checks (docs/slurm.md).
 #SBATCH --account=m2676
 #SBATCH --constraint=gpu
-#SBATCH --qos=debug
+#SBATCH --qos=shared
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=1

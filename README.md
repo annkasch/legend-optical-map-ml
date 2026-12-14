@@ -61,7 +61,7 @@ On Perlmutter, create the Slurm log directory and submit each step from the repo
 
 ```bash
 mkdir -p outputs/slurm_logs
-sbatch -q regular -t 01:00:00 scripts/slurm/train_surrogate.sbatch configs/CONFIG.yaml [train|mfgp]
+sbatch -t 01:00:00 scripts/slurm/train_surrogate.sbatch configs/CONFIG.yaml [train|mfgp]
 ```
 
 To submit training, mean prediction, and GP fitting as dependent jobs, use:
@@ -70,10 +70,11 @@ To submit training, mean prediction, and GP fitting as dependent jobs, use:
 scripts/slurm/submit_surrogate_pipeline.sh \
   configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mlp_bll.lf1.theta_absolute_stage.lr3e-3.yaml \
   configs/voxel_sets_x+300+500_y-100+100_z-100+100_5mm/mfgp.mlp_bll_lf1_stage.log.hetnoise.yaml \
-  -q regular -t 01:00:00
+  -t 01:00:00
 ```
 
-See [the Slurm guide](docs/slurm.md) for details.
+Jobs run in the `shared` QOS, billed only for the CPUs they ask; see
+[the Slurm guide](docs/slurm.md) for the queue rule and details.
 
 The batch script uses this checkout's `.venv/bin/python` by default; set `RESUM_PYTHON` to
 the executable path of another interpreter if needed.

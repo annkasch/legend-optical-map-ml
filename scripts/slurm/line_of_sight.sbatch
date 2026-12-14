@@ -7,10 +7,11 @@
 #     event-cache columns for the files of a prepared voxel view (before preparing a view with
 #     phi.line_of_sight)
 # NAME defaults to los; one worker process per CPU of the task. The environment defaults to
-# this checkout's .venv/bin/python; set RESUM_PYTHON to override.
+# this checkout's .venv/bin/python; set RESUM_PYTHON to override. Defaults: shared QOS (128 CPUs
+# = half a node, billed as such), 20 min; -t HH:MM:SS for longer (docs/slurm.md).
 #SBATCH --account=m2676
 #SBATCH --constraint=cpu
-#SBATCH --qos=debug
+#SBATCH --qos=shared
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=128

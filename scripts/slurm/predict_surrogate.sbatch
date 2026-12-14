@@ -2,9 +2,10 @@
 # Run context-free mean prediction on a Perlmutter CPU node:
 #   sbatch scripts/slurm/predict_surrogate.sbatch CHECKPOINT DATA_DIR PARTITION [options]
 # The environment defaults to this checkout's .venv/bin/python; set RESUM_PYTHON to override.
+# Defaults: shared QOS (32 CPUs, billed as such), 15 min; -t HH:MM:SS for longer (docs/slurm.md).
 #SBATCH --account=m2676
 #SBATCH --constraint=cpu
-#SBATCH --qos=debug
+#SBATCH --qos=shared
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=32
