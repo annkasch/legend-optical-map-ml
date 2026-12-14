@@ -56,8 +56,9 @@ check that a config differs from the reference MLP + BLL only in what its name s
   the full sets are still evaluated once at the end); `evaluation_threads: N` (same results;
   2.65 ms per 1000-event voxel on 1 thread, 0.9 ms on 16).
 - CPU training: `training_threads: N` (torch threads of the training steps and the
-  last-layer fit; default 1, the only setting that reproduces earlier runs bit for bit; on a
-  Perlmutter CPU node with `--cpus-per-task=32` 8 threads are 3.5x faster, 16 little more, 32 slower).
+  last-layer fit; default 1, the only setting that reproduces earlier runs bit for bit). With
+  `--cpus-per-task=32` (16 physical cores) use 16: one thread per core, 3.9x faster steps than
+  1; 32 threads share cores and are slower. The MLP + BLL configs set 16.
 - Rate models (`train_sets`: LF2 + HF, or `mlp_bll.lf1`) set `partitions.test: rate_test`:
   their test set is the blinded GP test, so the `score` stage refuses it without
   `unblind_test` (support models keep `evt_test`). `test_fidelities: []` keeps training from

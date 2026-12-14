@@ -48,4 +48,5 @@ data_config: data.yaml
 output_directory: ../../outputs/voxel_sets_x-800-600_y+50+250_z+400+600_5mm/event_learning/mlp_bll_theta_absolute_lr3e-3/v1/seed0
 selection_max_design_points: 500
 evaluation_threads: 16
+training_threads: 16  # one torch thread per physical core (32 CPUs = 16 cores)
 residual_test: {threads: 16}  # read-out residual test; threads as residual.mlp_bll.yaml
