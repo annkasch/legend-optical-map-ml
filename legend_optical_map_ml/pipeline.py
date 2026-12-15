@@ -21,6 +21,7 @@ from legend_optical_map_ml.features import (
     RunningMoments,
     center,
     feature_info,
+    scale_check,
     theta_features,
 )
 from legend_optical_map_ml.provenance import code_block
@@ -111,18 +112,24 @@ def fit_normalization(runs, config: OpticalDataConfig) -> dict:
     cache = runs[0].cache
     rows = np.array([r.row for r in runs])
     centers = np.array([center(r, config) for r in runs])  # [B, 3]
-    theta = AffineTransform.fit(theta_features(centers, config)[0], config.normalization.method)
+    method = config.normalization.method
+    theta_moments = RunningMoments().add(theta_features(centers, config)[0])
+    theta = AffineTransform.from_moments(theta_moments, method)
+    # Once per view, from the fitted moments: batches are not checked (rebuilt every step).
+    checks = {"theta": scale_check(theta_moments, theta, "theta")}
     phi = None
     if feature_info(config)["phi"]["dimension"]:
         moments = RunningMoments()
         for _, _, values in phi_chunks(cache, rows, centers, config):
             moments.add(values)
-        phi = AffineTransform.from_moments(moments, config.normalization.method)
+        phi = AffineTransform.from_moments(moments, method)
+        checks["phi"] = scale_check(moments, phi, "phi")
     return {
         "theta": theta.to_dict(),
         "phi": phi.to_dict() if phi else None,
         "fit_files": [r.file for r in runs],
         "minmax_range": [0, 1],
+        "scale_check": checks,
     }
 
 

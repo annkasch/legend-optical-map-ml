@@ -871,3 +871,28 @@ def test_cnp_selection_subset_and_evaluation_threads(tmp_path):
     # The final evaluation still covers every validation voxel.
     assert {m["design_points"] for m in metrics if m["split"] == "validation"} == {6}
     assert torch.get_num_threads() == 1
+
+
+def test_scale_check_once_per_view(tmp_path):
+    """Preparation checks the normalized column spreads once and records them; raw columns
+    (vertex offsets in m next to momenta in MeV) warn, standardized columns do not."""
+    import warnings
+
+    from schemas.data_models import ScaleImbalanceWarning
+
+    def prepare(folder, method):
+        c = dataset(folder, number=6)
+        c.normalization.method = method
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            prepare_optical_data(c)
+        norm = json.loads((c.output_directory / "normalization.json").read_text())
+        found = [w for w in caught if issubclass(w.category, ScaleImbalanceWarning)]
+        return norm["scale_check"], found
+
+    checks, found = prepare(tmp_path / "standard", "standard")
+    assert not found and set(checks) == {"theta", "phi"}
+    assert not checks["phi"]["imbalanced"] and checks["phi"]["ratio"] == pytest.approx(1)
+    checks, found = prepare(tmp_path / "raw", "none")
+    assert checks["phi"]["imbalanced"] and checks["phi"]["ratio"] > 10
+    assert len([w for w in found if "phi" in str(w.message)]) == 1

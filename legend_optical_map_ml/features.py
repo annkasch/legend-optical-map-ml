@@ -372,6 +372,17 @@ class RunningMoments:
         return moments
 
 
+def scale_check(moments: RunningMoments, transform: "AffineTransform", label: str) -> dict:
+    """Scale check of one input, once per prepared view: the standard deviation of every
+    normalized column (from the moments the normalization was fitted on, no extra pass) to
+    RESUM_FLEX ``scale_imbalance``, which warns above a 10x spread gap."""
+    from schemas.data_models import scale_imbalance
+
+    std = np.sqrt(np.asarray(moments.m2, dtype=float) / moments.n)
+    constant = np.asarray(moments.max) == np.asarray(moments.min)  # m2 keeps rounding residue
+    return scale_imbalance(np.where(constant, 0.0, std / np.asarray(transform.scale)), label)
+
+
 @dataclass
 class AffineTransform:
     method: str

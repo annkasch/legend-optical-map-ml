@@ -39,7 +39,11 @@ lock untouched for 10 min is left from a killed job and is taken over, no manual
   (`vtx/n_part == 1`).
 - θ = voxel centre; φ = vertex offset from the centre and momentum components (per config).
 - Normalization from streaming moments over the training files (`evt_train`), applied to every
-  role and fidelity.
+  role and fidelity. From the same moments, once per view, the spread (standard deviation) of
+  every normalized θ and φ column goes to RESUM_FLEX `scale_imbalance`: it warns when spreads
+  differ by more than 10× (only possible with `minmax` or `none`; constant columns ignored) and
+  the record is stored as `scale_check` in `normalization.json`. Batches are not checked (they
+  are rebuilt at every training step). The photon store always standardizes, so it has no check.
 - The view (`view.npy`, `view.json`) lists each file's partition, fidelity, path and sha256. `code.json`
   records the code that prepared it (`outputs.md`, Code provenance).
   `load_partition(directory, partition, fidelity)` builds the normalized `StandardBatch`
